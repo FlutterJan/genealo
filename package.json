@@ -1,0 +1,43 @@
+{
+  "name": "genealo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --turbopack",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "test": "vitest run tests/domain tests/graph",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-genealo \"npx vitest run tests/rules\"",
+    "emulators": "firebase emulators:start --project demo-genealo"
+  },
+  "dependencies": {
+    "@xyflow/react": "^12.4.4",
+    "clsx": "^2.1.1",
+    "elkjs": "^0.9.3",
+    "firebase": "^11.4.0",
+    "framer-motion": "^12.4.7",
+    "lucide-react": "^0.475.0",
+    "next": "^15.2.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tailwind-merge": "^3.0.2",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.2.0",
+    "@firebase/rules-unit-testing": "^4.0.0",
+    "@tailwindcss/postcss": "^4.0.8",
+    "@types/node": "^22.13.4",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^9.21.0",
+    "eslint-config-next": "^15.2.0",
+    "firebase-tools": "^13.31.1",
+    "jsdom": "^26.0.0",
+    "tailwindcss": "^4.0.8",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.6"
+  }
+}
