@@ -95,20 +95,20 @@ const FACT_CATEGORY_META: Array<{
 function VisibilityBadge({ v }: { v: Visibility }) {
   if (v === 'private') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-[#1F1E1B]/8 px-2 py-0.5 text-[10px] font-medium text-[#57544C]">
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#1F1E1B]/8 px-2 py-0.5 text-[10px] font-medium text-[#57544C]">
         <Lock className="h-2.5 w-2.5" /> Prywatne
       </span>
     );
   }
   if (v === 'close') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-[#1F1E1B]/8 px-2 py-0.5 text-[10px] font-medium text-[#57544C]">
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#1F1E1B]/8 px-2 py-0.5 text-[10px] font-medium text-[#57544C]">
         <Users className="h-2.5 w-2.5" /> Najbliżsi
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-[#EFE9D6] px-2 py-0.5 text-[10px] font-medium text-[#57544C]">
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#EFE9D6] px-2 py-0.5 text-[10px] font-medium text-[#57544C]">
       <Globe2 className="h-2.5 w-2.5" /> Całe drzewo
     </span>
   );
@@ -472,7 +472,7 @@ export function PersonSpatialSheet({
             </div>
 
             {/* Tabs */}
-            <div className="flex gap-1 overflow-x-auto border-b border-[#1F1E1B]/8 px-4 py-2">
+            <div className="no-scrollbar flex gap-1 overflow-x-auto border-b border-[#1F1E1B]/8 px-4 py-2">
               {(
                 [
                   ['facts', 'Dane i Kontakty'],
@@ -575,13 +575,14 @@ export function PersonSpatialSheet({
               {/* TAB 1: PRACTICAL DATA & BIO */}
               {tab === 'facts' && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <p className="text-xs text-[#57544C]">
                       Widoczne informacje na podstawie Twoich uprawnień prywatności.
                     </p>
                     <SpatialButton
                       variant="primary"
                       size="sm"
+                      className="shrink-0 whitespace-nowrap"
                       onClick={() => {
                         setFactAllowedUids(defaultCloseUids);
                         setShowFactForm((v) => !v);

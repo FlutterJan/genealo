@@ -245,7 +245,9 @@ export function calculateKinship(
       explanation:
         bestUp === 0 || bestDown === 0
           ? `Linia prosta (${civilDegree}. stopień wg prawa cywilnego).`
-          : `Linia boczna przez ${bestAncestors.length} wspólnego przodka (${civilDegree}. stopień pokrewieństwa).`,
+          : bestAncestors.length === 1
+            ? `Linia boczna przez 1 wspólnego przodka (${civilDegree}. stopień pokrewieństwa).`
+            : `Linia boczna przez ${bestAncestors.length} wspólnych przodków (${civilDegree}. stopień pokrewieństwa).`,
     };
   }
 

@@ -90,7 +90,7 @@ export function TopSpatialBar({
               aria-label="Wybierz drzewo rodzinne"
               value={activeTree.id}
               onChange={(e) => onSelectTree(e.target.value)}
-              className="max-w-[160px] cursor-pointer truncate rounded-xl bg-[#EFE9D6]/75 px-2.5 py-1.5 text-xs font-semibold text-[#1F1E1B] focus:outline-none sm:max-w-[220px]"
+              className="max-w-[132px] cursor-pointer truncate rounded-xl bg-[#EFE9D6]/75 px-2.5 py-1.5 text-xs font-semibold text-[#1F1E1B] focus:outline-none sm:max-w-[220px]"
             >
               {trees.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -226,7 +226,7 @@ export function TopSpatialBar({
             value={egoPersonId}
             onChange={(e) => onChangeEgo(e.target.value)}
             title="Patrz z perspektywy wybranej osoby"
-            className="hidden max-w-[130px] cursor-pointer truncate rounded-xl border border-[#1F1E1B]/10 bg-[#FAF6EA]/90 px-2.5 py-1.5 text-xs font-medium text-[#1F1E1B] xl:block"
+            className="hidden h-9 min-w-[110px] max-w-[150px] shrink-0 cursor-pointer truncate rounded-xl border border-[#1F1E1B]/10 bg-[#FAF6EA]/90 px-2.5 text-xs font-medium text-[#1F1E1B] xl:block"
           >
             {persons.map((p) => (
               <option key={p.id} value={p.id}>

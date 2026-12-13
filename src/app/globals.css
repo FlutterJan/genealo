@@ -73,6 +73,14 @@ body {
   transform-style: preserve-3d;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Custom warm scrollbar */
 ::-webkit-scrollbar {
   width: 7px;
