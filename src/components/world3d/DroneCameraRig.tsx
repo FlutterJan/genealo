@@ -52,6 +52,37 @@ interface DroneCameraRigProps {
   onFirstGesture?: () => void;
 }
 
+function computeFocusedPose(
+  x: number,
+  y: number,
+  z: number,
+  rotY: number,
+  zoom: number,
+  personPanelOpen: boolean,
+  outTarget: THREE.Vector3,
+  outCam: THREE.Vector3
+) {
+  const isDesktop =
+    typeof window !== 'undefined' && window.innerWidth >= 768;
+  const rightOffset = isDesktop && personPanelOpen ? 1.85 * zoom : 0;
+  const camAngle = rotY + 0.18;
+  const rightX = Math.cos(camAngle);
+  const rightZ = -Math.sin(camAngle);
+
+  outTarget.set(
+    x + rightX * rightOffset,
+    y + 0.05,
+    z + rightZ * rightOffset
+  );
+
+  const dist = (isDesktop ? 9.6 : 9.2) * zoom;
+  outCam.set(
+    outTarget.x + Math.sin(camAngle) * dist,
+    Math.max(1.85, y + 1.35 * zoom),
+    outTarget.z + Math.cos(camAngle) * dist
+  );
+}
+
 function computeOverviewPose(
   boundsRadius: number,
   maxGeneration: number,
@@ -108,7 +139,7 @@ export function DroneCameraRig({
     normX: 0.5,
     velGen: 0,
     velX: 0,
-    zoom: 1.15,
+    zoom: 1.06,
     dragging: false,
     pointerDown: false,
     pointerId: -1,
@@ -316,7 +347,7 @@ export function DroneCameraRig({
 
         if (rail.overview) {
           rail.overview = false;
-          rail.zoom = 1.16;
+          rail.zoom = 1.06;
           const snap = resolveNearestRailPerson(rail.gen, rail.normX);
           rail.snappedPersonId = snap.personId;
           onMagnetSnap(snap.personId);
@@ -391,7 +422,7 @@ export function DroneCameraRig({
       if (rail.overview) {
         if (e.deltaY < -4) {
           rail.overview = false;
-          rail.zoom = 1.38;
+          rail.zoom = 1.22;
           const nearest = resolveNearestRailPerson(rail.gen, rail.normX);
           rail.snappedPersonId = nearest.personId;
           onMagnetSnap(nearest.personId);
@@ -402,10 +433,10 @@ export function DroneCameraRig({
 
       rail.zoom = THREE.MathUtils.clamp(
         rail.zoom + e.deltaY * 0.0011,
-        0.74,
-        2.22
+        0.56,
+        1.75
       );
-      if (rail.zoom > 2.02) {
+      if (rail.zoom > 1.62) {
         rail.overview = true;
         rail.snappedPersonId = null;
         onMagnetSnap(null);
@@ -534,7 +565,7 @@ export function DroneCameraRig({
       rail.gen = g;
       rail.velGen = 0;
       rail.velX = 0;
-      rail.zoom = Math.min(rail.zoom, 1.18);
+      rail.zoom = Math.min(rail.zoom, 1.08);
       const snap = resolveNearestRailPerson(g, rail.normX);
       rail.normX = snap.targetNormX;
       if (snap.personId !== rail.snappedPersonId) {
@@ -560,30 +591,21 @@ export function DroneCameraRig({
             genIds.length <= 1 ? 0.5 : Math.max(0, idx) / (genIds.length - 1);
           rail.velGen = 0;
           rail.velX = 0;
-          rail.zoom = 0.98;
+          rail.zoom = 1.0;
           rail.snappedPersonId = flightCommand.personId;
           onMagnetSnap(flightCommand.personId);
         }
       }
 
-      const isDesktop =
-        typeof window !== 'undefined' && window.innerWidth >= 768;
-      const rightOffset = isDesktop && personPanelOpen ? 1.15 : 0;
-      const angle = flightCommand.rotationY + 0.18;
-      const rightX = Math.cos(angle);
-      const rightZ = -Math.sin(angle);
-
-      endTarget.set(
-        px + rightX * rightOffset,
-        py + 0.05,
-        pz + rightZ * rightOffset
-      );
-
-      const dist = isDesktop ? 5.6 : 5.3;
-      endCam.set(
-        endTarget.x + Math.sin(angle) * dist,
-        Math.max(1.75, py + 0.95),
-        endTarget.z + Math.cos(angle) * dist
+      computeFocusedPose(
+        px,
+        py,
+        pz,
+        flightCommand.rotationY,
+        1.0,
+        personPanelOpen,
+        endTarget,
+        endCam
       );
     } else if (flightCommand.kind === 'path' && flightCommand.points.length > 0) {
       rail.overview = true;
@@ -767,24 +789,15 @@ export function DroneCameraRig({
     }
 
     const sampled = sampleRailSurface(rail.gen, rail.normX);
-    const isDesktop =
-      typeof window !== 'undefined' && window.innerWidth >= 768;
-    const rightOffset = isDesktop && personPanelOpen ? 1.15 : 0;
-    const camAngle = sampled.rotY + 0.18;
-    const rightX = Math.cos(camAngle);
-    const rightZ = -Math.sin(camAngle);
-
-    tmpGoalTarget.set(
-      sampled.x + rightX * rightOffset,
-      sampled.y + 0.05,
-      sampled.z + rightZ * rightOffset
-    );
-
-    const dist = (isDesktop ? 5.65 : 5.35) * rail.zoom;
-    tmpGoalCam.set(
-      tmpGoalTarget.x + Math.sin(camAngle) * dist,
-      Math.max(1.55, sampled.y + 0.92 * rail.zoom),
-      tmpGoalTarget.z + Math.cos(camAngle) * dist
+    computeFocusedPose(
+      sampled.x,
+      sampled.y,
+      sampled.z,
+      sampled.rotY,
+      rail.zoom,
+      personPanelOpen,
+      tmpGoalTarget,
+      tmpGoalCam
     );
 
     const prevX = camera.position.x;
