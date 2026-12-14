@@ -370,10 +370,10 @@ export function SpatialHud({
                     'flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition-all',
                     active
                       ? item.id === 'sunset'
-                        ? 'bg-[#C2410C] text-[#FFF7ED] shadow-sm'
+                        ? 'bg-[#B45309] text-[#FFFBEB] shadow-sm'
                         : item.id === 'night'
-                          ? 'bg-[#F59E0B] text-[#14181F] shadow-sm'
-                          : 'bg-[#0F766E] text-[#F0FDFA] shadow-sm'
+                          ? 'bg-[#D97706] text-[#14181F] shadow-sm'
+                          : 'bg-[#0F6E5F] text-[#F0FDF9] shadow-sm'
                       : isNight
                         ? 'text-[#CBD5E1] hover:text-white'
                         : 'text-[#57544C] hover:text-[#1F1E1B]'
@@ -461,7 +461,7 @@ export function SpatialHud({
           >
             <Bell className="h-4 w-4" />
             {pendingProposalsCount > 0 && (
-              <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#C2410C] px-1 text-[10px] font-semibold text-[#FFF7ED]">
+              <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#B45309] px-1 text-[10px] font-semibold text-[#FFFBEB]">
                 {pendingProposalsCount}
               </span>
             )}
@@ -654,7 +654,7 @@ export function SpatialHud({
             <motion.span
               animate={{ x: [-3, 3, -3] }}
               transition={{ repeat: Infinity, duration: 1.9, ease: 'easeInOut' }}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0F766E] text-[#F0FDFA]"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0F6E5F] text-[#F0FDF9]"
             >
               <Move className="h-3.5 w-3.5" />
             </motion.span>
@@ -780,7 +780,7 @@ export function SpatialHud({
                       : 'bg-[#EFE9D6] text-[#1F1E1B] hover:bg-[#E4DCC4]'
                   )}
                 >
-                  <Heart className="h-3 w-3 text-[#BE123C]" />
+                  <Heart className="h-3 w-3 text-[#B45309]" />
                   <span className="hidden sm:inline">Partner</span>
                 </button>
               )}
@@ -972,7 +972,7 @@ export function SpatialHud({
           className={cn(
             'flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors',
             tourActive
-              ? 'bg-[#C2410C] text-[#FFF7ED]'
+              ? 'bg-[#B45309] text-[#FFFBEB]'
               : isNight
                 ? 'hover:bg-white/10'
                 : 'hover:bg-[#1F1E1B]/8'

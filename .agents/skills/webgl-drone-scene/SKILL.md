@@ -10,7 +10,7 @@ description: Guidelines for Genealo's Three.js / React Three Fiber 3D sculptural
 - Strong directional sun (`intensity: 1.45..2.75`, `2048x2048` shadow map) paired with low ambient fill (`0.34..0.42`) and grounded `<ContactShadows opacity={0.56..0.75} />` for sculpted architectural shadows. Zero external CDN HDRI or audio files.
 
 ## 2. Physical Monoliths, Jewel Accents & High-DPI Plaques
-- Generational jewel accents (`Terracotta #C2410C`, `Emerald #0F766E`, `Indigo #4338CA`, `Coral #BE123C`, Ego `Amber #D97706`) color each block's pedestal, ground magnetic halo ring, left plaque ribbon, and avatar medallion.
+- Unified Botanical Emerald-Jade tonal progression (`#164E46`, `#115E53`, `#0F6E5F`, `#137D6B`) with Warm Brushed Amber (`#D97706` / `#B45309`) reserved for Ego & active highlights; resting pedestals stay neutral stone/slate and light up only when focused.
 - Plaques render to `1024x640` `THREE.CanvasTexture` (`SRGBColorSpace`, `anisotropy: 8`), switching automatically to dark obsidian OLED lantern surfaces (`#152030`) with `emissiveMap` glow in `night` mood.
 
 ## 3. Magnetic Drag-and-Snap Rig (`DroneCameraRig.tsx`)

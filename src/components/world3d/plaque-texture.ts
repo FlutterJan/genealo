@@ -118,8 +118,8 @@ export function createPersonPlaqueTexture(
     ctx.save();
     roundRectPath(ctx, 14, 14, width - 28, height - 28, 52);
     ctx.clip();
-    ctx.fillStyle = accent.vivid;
-    ctx.fillRect(14, 14, 24, height - 28);
+    ctx.fillStyle = active ? accent.vivid : accent.primary;
+    ctx.fillRect(14, 14, 18, height - 28);
     ctx.restore();
 
     // Crisp outer frame

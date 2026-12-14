@@ -274,11 +274,11 @@ export function TreeSculpture3D({
                 >
                   <meshStandardMaterial color={theme.plinthHex} roughness={0.84} />
                 </RoundedBox>
-                {/* Colored generational front accent strip on each terrace */}
+                {/* Architectural front inlay strip on each terrace (glows on active generation) */}
                 <mesh position={[0, step.y + 0.05, step.z + step.depth * 0.5 + 0.01]}>
                   <boxGeometry args={[step.width - 0.5, 0.09, 0.04]} />
                   <meshStandardMaterial
-                    color={isActiveGen ? genAccent.vivid : genAccent.primary}
+                    color={isActiveGen ? genAccent.vivid : theme.ringHex}
                     emissive={isActiveGen ? genAccent.vivid : '#000000'}
                     emissiveIntensity={isActiveGen ? 0.5 : 0}
                     roughness={0.45}

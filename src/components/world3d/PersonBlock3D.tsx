@@ -134,11 +134,13 @@ export function PersonBlock3D({
         : '#EAE1CE';
 
   const plinthColor =
-    isEgo || isSelected || isMagnetFocused || highlighted
+    isSelected || isMagnetFocused || highlighted
       ? accent.vivid
-      : isDarkMood
-        ? '#334155'
-        : accent.primary;
+      : isEgo
+        ? accent.primary
+        : isDarkMood
+          ? '#263447'
+          : '#C9BCA3';
 
   return (
     <group
@@ -222,11 +224,17 @@ export function PersonBlock3D({
         />
       </mesh>
 
-      {/* Colored back accent plate so 360° view stays vibrant */}
+      {/* Calm architectural back plate (accented only when focused) */}
       <mesh position={[0, 0, -0.193]} rotation={[0, Math.PI, 0]}>
         <planeGeometry args={[1.7, 0.96]} />
         <meshStandardMaterial
-          color={accent.primary}
+          color={
+            isSelected || isMagnetFocused
+              ? accent.primary
+              : isDarkMood
+                ? '#233042'
+                : '#D5C9B1'
+          }
           roughness={0.68}
           transparent={dimmed}
           opacity={dimmed ? 0.25 : 0.88}

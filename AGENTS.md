@@ -26,5 +26,5 @@
 ## Twarde Zasady Architektoniczne
 1. **Izolacja PII (RODO):** ZAKAZ zapisywania telefonu, adresu, e-maila, dokładnych dat i wspomnień na dokumencie `Person`.
 2. **Egzekwowanie w bazie:** Edycje `firestore.rules` wyłącznie przez subagenta `firestore-rules-author`.
-3. **Estetyka Minimalistyczna z Wyrazistymi Akcentami i Głębokim Cieniem:** Czyste architektoniczne tła (Poranne Studio, Złota Godzina, Nocny Ogród) połączone z nasyconymi, szlachetnymi akcentami pokoleń (Szmaragd `#0F766E`, Terakota `#C2410C`, Indygo `#4338CA`, Bursztyn `#D97706`, Koral `#BE123C`) i wyraźnym światłocieniem 3D. Zero zewnętrznych plików HDRI/audio z CDN.
+3. **Estetyka Minimalistyczna ze Spójną Paletą Szmaragdowo-Bursztynową i Głębokim Cieniem:** Czyste architektoniczne tła (Poranne Studio, Złota Godzina, Nocny Ogród) połączone ze spójną gradacją botaniczną pokoleń (Cyprys `#164E46` → Szmaragd `#115E53` → Jadeit `#0F6E5F` → Nefryt `#137D6B`), ciepłym szczotkowanym bursztynem (`#D97706` / `#B45309`) zarezerwowanym dla Ego i aktywnego fokusu oraz wyraźnym światłocieniem 3D. Zero zewnętrznych plików HDRI/audio z CDN.
 4. **Czystość warstwy grafu:** Pliki w `src/lib/graph/**` nie mogą importować Reacta, Next.js, Three.js ani Firebase.
