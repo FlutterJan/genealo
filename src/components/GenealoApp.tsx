@@ -5,16 +5,26 @@ import dynamic from 'next/dynamic';
 import { GitBranch, X } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { getFirebaseBundle } from '@/lib/firebase/client';
+import { tactileSfx } from '@/lib/audio/tactile-sfx';
 import { getRepository } from '@/services';
 import { calculateKinship, type KinshipResult } from '@/lib/graph/kinship';
 import {
   computeWorld3DLayout,
+  getMagneticNeighbors,
   type SculptureLayoutMode,
   type Vec3,
 } from '@/lib/graph/layout3d';
-import type { DroneFlightCommand } from '@/components/world3d/DroneCameraRig';
+import type {
+  CameraControlMode,
+  DroneFlightCommand,
+} from '@/components/world3d/DroneCameraRig';
+import {
+  MOOD_THEMES,
+  type SceneMood,
+} from '@/components/world3d/scene-palette';
 import {
   SpatialHud,
+  type MagnetFocusHudInfo,
   type TourStopInfo,
 } from '@/components/world3d/SpatialHud';
 import { AuthGate } from '@/components/auth/AuthGateModal';
@@ -37,14 +47,21 @@ import type {
   UpdatePersonInput,
   UpdateUnionInput,
 } from '@/services/repository';
-import type { PersonEntry, PlanTier, Tree, TreeSnapshot, UserIdentity } from '@/types/domain';
+import type {
+  PersonEntry,
+  PlanTier,
+  Tree,
+  TreeSnapshot,
+  UserIdentity,
+} from '@/types/domain';
 
 const FamilyWorld3D = dynamic(
-  () => import('@/components/world3d/FamilyWorld3D').then((m) => m.FamilyWorld3D),
+  () =>
+    import('@/components/world3d/FamilyWorld3D').then((m) => m.FamilyWorld3D),
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-full w-full items-center justify-center bg-[#F3EDE0]">
+      <div className="flex h-full w-full items-center justify-center bg-[#EDE5D2]">
         <p className="text-sm font-medium text-[#57544C]">
           Budowanie rzeźby drzewa 3D...
         </p>
@@ -64,17 +81,27 @@ export function GenealoApp() {
 
   const [egoPersonId, setEgoPersonId] = useState<string>('');
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
-  const [sculptureMode, setSculptureMode] = useState<SculptureLayoutMode>('tree');
+  const [magnetPersonId, setMagnetPersonId] = useState<string | null>(null);
+  const [sculptureMode, setSculptureMode] =
+    useState<SculptureLayoutMode>('tree');
+  const [controlMode, setControlMode] =
+    useState<CameraControlMode>('magnetic');
+  const [mood, setMood] = useState<SceneMood>('studio');
+  const [soundMuted, setSoundMuted] = useState(false);
+  const [showDragHint, setShowDragHint] = useState(true);
 
   // Drone camera & guided auto-tour state
   const flightCounterRef = useRef(1);
-  const [flightCommand, setFlightCommand] = useState<DroneFlightCommand | null>(null);
+  const [flightCommand, setFlightCommand] =
+    useState<DroneFlightCommand | null>(null);
   const [tourActive, setTourActive] = useState(false);
   const [tourIndex, setTourIndex] = useState(0);
 
   // Modals
   const [createTreeOpen, setCreateTreeOpen] = useState(false);
-  const [addRelativeAnchorId, setAddRelativeAnchorId] = useState<string | null>(null);
+  const [addRelativeAnchorId, setAddRelativeAnchorId] = useState<string | null>(
+    null
+  );
   const [kinshipModalOpen, setKinshipModalOpen] = useState(false);
   const [statsModalOpen, setStatsModalOpen] = useState(false);
   const [timelineModalOpen, setTimelineModalOpen] = useState(false);
@@ -83,7 +110,9 @@ export function GenealoApp() {
   const [proposalsModalOpen, setProposalsModalOpen] = useState(false);
   const [anniversariesModalOpen, setAnniversariesModalOpen] = useState(false);
 
-  const [activeKinship, setActiveKinship] = useState<KinshipResult | null>(null);
+  const [activeKinship, setActiveKinship] = useState<KinshipResult | null>(
+    null
+  );
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -96,7 +125,10 @@ export function GenealoApp() {
   // Compute 3D sculpture / terrace layout purely from current graph
   const worldLayout = useMemo(() => {
     if (!snapshot) {
-      return computeWorld3DLayout({ persons: [], unions: [], unionChildren: [] }, sculptureMode);
+      return computeWorld3DLayout(
+        { persons: [], unions: [], unionChildren: [] },
+        sculptureMode
+      );
     }
     return computeWorld3DLayout(
       {
@@ -108,13 +140,35 @@ export function GenealoApp() {
     );
   }, [snapshot, sculptureMode]);
 
+  const storyCountsByPersonId = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!snapshot) return map;
+    for (const e of snapshot.entries) {
+      map.set(e.personId, (map.get(e.personId) ?? 0) + 1);
+    }
+    for (const m of snapshot.media) {
+      map.set(m.personId, (map.get(m.personId) ?? 0) + 1);
+    }
+    return map;
+  }, [snapshot]);
+
+  const generationCounts = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const [g, ids] of worldLayout.generationOrder.entries()) {
+      map.set(g, ids.length);
+    }
+    return map;
+  }, [worldLayout]);
+
   const flyToPerson = useCallback(
     (personId: string) => {
       const pLayout = worldLayout.persons.get(personId);
       if (!pLayout) return;
+      setShowDragHint(false);
       setFlightCommand({
         id: ++flightCounterRef.current,
         kind: 'person',
+        personId,
         position: pLayout.position,
         rotationY: pLayout.rotationY,
       });
@@ -122,8 +176,20 @@ export function GenealoApp() {
     [worldLayout]
   );
 
+  const flyToGeneration = useCallback((generation: number) => {
+    setTourActive(false);
+    setShowDragHint(false);
+    setControlMode('magnetic');
+    setFlightCommand({
+      id: ++flightCounterRef.current,
+      kind: 'generation',
+      generation,
+    });
+  }, []);
+
   const flyToOverview = useCallback(
     (modeOverride?: SculptureLayoutMode) => {
+      setMagnetPersonId(null);
       setFlightCommand({
         id: ++flightCounterRef.current,
         kind: 'overview',
@@ -190,7 +256,10 @@ export function GenealoApp() {
       if (fbUser) {
         setUser({
           uid: fbUser.uid,
-          displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Członek rodziny',
+          displayName:
+            fbUser.displayName ||
+            fbUser.email?.split('@')[0] ||
+            'Członek rodziny',
           email: fbUser.email || '',
           avatarUrl: fbUser.photoURL || undefined,
         });
@@ -212,7 +281,10 @@ export function GenealoApp() {
       setEgoPersonId((prev) =>
         snap.persons.some((p) => p.id === prev) ? prev : fallbackId
       );
-      if (preferredFocusId && snap.persons.some((p) => p.id === preferredFocusId)) {
+      if (
+        preferredFocusId &&
+        snap.persons.some((p) => p.id === preferredFocusId)
+      ) {
         setSelectedPersonId(preferredFocusId);
       }
     },
@@ -231,7 +303,9 @@ export function GenealoApp() {
       setTrees(list);
 
       const params =
-        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search)
+          : null;
       const queryTree = params?.get('tree') || '';
       const queryFocus = params?.get('focus') || '';
 
@@ -291,6 +365,8 @@ export function GenealoApp() {
     const { person } = await repo.addRelative(activeTreeId, user, input);
     await refreshActiveTree();
     setSelectedPersonId(person.id);
+    setMagnetPersonId(person.id);
+    tactileSfx.playMagicChord();
     showToast(`Dodano do drzewa: ${person.firstName} ${person.lastName}`);
   };
 
@@ -321,11 +397,22 @@ export function GenealoApp() {
 
   const handleUpdateEntry = async (
     entryId: string,
-    patch: Partial<Pick<PersonEntry, 'label' | 'content' | 'eventDate' | 'visibility' | 'allowedUids'>>,
+    patch: Partial<
+      Pick<
+        PersonEntry,
+        'label' | 'content' | 'eventDate' | 'visibility' | 'allowedUids'
+      >
+    >,
     summary?: string
   ) => {
     if (!user || !activeTreeId) return;
-    const res = await repo.updateEntryOrPropose(activeTreeId, user, entryId, patch, summary);
+    const res = await repo.updateEntryOrPropose(
+      activeTreeId,
+      user,
+      entryId,
+      patch,
+      summary
+    );
     await refreshActiveTree();
     showToast(
       res.applied
@@ -345,11 +432,15 @@ export function GenealoApp() {
     if (!user || !activeTreeId) return;
     await repo.deletePerson(activeTreeId, user, personId);
     setSelectedPersonId(null);
+    if (magnetPersonId === personId) setMagnetPersonId(null);
     await refreshActiveTree();
     showToast('Usunięto kartę osoby z drzewa.');
   };
 
-  const handleUpdateTreeSettings = async (patch: { name?: string; planTier?: PlanTier }) => {
+  const handleUpdateTreeSettings = async (patch: {
+    name?: string;
+    planTier?: PlanTier;
+  }) => {
     if (!user || !activeTreeId) return;
     await repo.updateTreeSettings(activeTreeId, user, patch);
     const list = await repo.listTrees(user.uid);
@@ -357,13 +448,16 @@ export function GenealoApp() {
     await refreshActiveTree();
   };
 
-  const handleImportTree = async (payload: ImportTreePayload): Promise<Tree> => {
+  const handleImportTree = async (
+    payload: ImportTreePayload
+  ): Promise<Tree> => {
     if (!user) throw new Error('Wymagane logowanie.');
     const imported = await repo.importTreeArchive(user, payload);
     const list = await repo.listTrees(user.uid);
     setTrees(list);
     setActiveTreeId(imported.id);
     setSelectedPersonId(null);
+    setMagnetPersonId(null);
     await loadSnapshot(imported.id, user.uid);
     showToast(`Zaimportowano drzewo „${imported.name}”`);
     return imported;
@@ -377,6 +471,7 @@ export function GenealoApp() {
     const nextId = list[0]?.id ?? '';
     setActiveTreeId(nextId);
     setSelectedPersonId(null);
+    setMagnetPersonId(null);
     if (nextId) await loadSnapshot(nextId, user.uid);
     showToast('Przywrócono fabryczne drzewo demo.');
   };
@@ -385,7 +480,11 @@ export function GenealoApp() {
     if (!user || !activeTreeId) return;
     await repo.uploadMedia(activeTreeId, user, input);
     await refreshActiveTree();
-    showToast(input.type === 'photo' ? 'Dodano zdjęcie do kroniki.' : 'Dodano film do kroniki.');
+    showToast(
+      input.type === 'photo'
+        ? 'Dodano zdjęcie do kroniki.'
+        : 'Dodano film do kroniki.'
+    );
   };
 
   const handleDeleteMedia = async (mediaId: string) => {
@@ -427,6 +526,36 @@ export function GenealoApp() {
     )?.label;
   }, [snapshot, selectedPerson, egoPersonId]);
 
+  const activeFocusId = selectedPersonId ?? magnetPersonId;
+
+  const activeGeneration = useMemo(() => {
+    if (!activeFocusId) return null;
+    return worldLayout.persons.get(activeFocusId)?.generation ?? null;
+  }, [activeFocusId, worldLayout]);
+
+  const magnetFocus = useMemo<MagnetFocusHudInfo | null>(() => {
+    if (!snapshot || !activeFocusId) return null;
+    const person = snapshot.persons.find((p) => p.id === activeFocusId);
+    const pLayout = worldLayout.persons.get(activeFocusId);
+    if (!person || !pLayout) return null;
+    const graph = {
+      persons: snapshot.persons,
+      unions: snapshot.unions,
+      unionChildren: snapshot.unionChildren,
+    };
+    const neighbors = getMagneticNeighbors(graph, worldLayout, activeFocusId);
+    const kinshipLabel = egoPersonId
+      ? calculateKinship(graph, egoPersonId, activeFocusId)?.label
+      : undefined;
+
+    return {
+      person,
+      generation: pLayout.generation,
+      kinshipLabel,
+      neighbors,
+    };
+  }, [snapshot, activeFocusId, worldLayout, egoPersonId]);
+
   const addRelativeAnchor = useMemo(
     () => snapshot?.persons.find((p) => p.id === addRelativeAnchorId) ?? null,
     [snapshot, addRelativeAnchorId]
@@ -459,7 +588,9 @@ export function GenealoApp() {
   if (!authReady) {
     return (
       <main className="flex min-h-dvh items-center justify-center p-6">
-        <p className="text-sm font-medium text-[#57544C]">Ładowanie genealo...</p>
+        <p className="text-sm font-medium text-[#57544C]">
+          Ładowanie genealo...
+        </p>
       </main>
     );
   }
@@ -482,7 +613,8 @@ export function GenealoApp() {
             Witaj w genealo, {user.displayName}
           </h1>
           <p className="mt-2 text-sm text-[#57544C]">
-            Nie należysz jeszcze do żadnego drzewa. Utwórz własne drzewo rodzinne albo otwórz link zaproszenia od bliskich.
+            Nie należysz jeszcze do żadnego drzewa. Utwórz własne drzewo
+            rodzinne albo otwórz link zaproszenia od bliskich.
           </p>
           <button
             type="button"
@@ -507,16 +639,30 @@ export function GenealoApp() {
       ? tourStops[tourIndex % tourStops.length]
       : null;
 
+  const theme = MOOD_THEMES[mood];
+
   return (
-    <div className="relative h-dvh w-screen overflow-hidden bg-[#F3EDE0]">
+    <div
+      className="relative h-dvh w-screen overflow-hidden transition-colors duration-700"
+      style={{ backgroundColor: theme.bgHex }}
+    >
       <SpatialHud
         trees={trees}
         activeTree={snapshot.tree}
         persons={snapshot.persons}
         maxGeneration={worldLayout.maxGeneration}
+        activeGeneration={activeGeneration}
+        generationCounts={generationCounts}
         currentUser={user}
         egoPersonId={egoPersonId}
+        selectedPersonId={selectedPersonId}
         sculptureMode={sculptureMode}
+        controlMode={controlMode}
+        mood={mood}
+        soundMuted={soundMuted}
+        showDragHint={showDragHint}
+        magnetFocus={magnetFocus}
+        kinshipBannerActive={Boolean(activeKinship)}
         personPanelOpen={Boolean(selectedPerson)}
         tourActive={tourActive}
         activeTourStop={activeTourStop}
@@ -526,6 +672,7 @@ export function GenealoApp() {
         onSelectTree={async (id) => {
           setActiveTreeId(id);
           setSelectedPersonId(null);
+          setMagnetPersonId(null);
           setActiveKinship(null);
           setTourActive(false);
           await loadSnapshot(id, user.uid);
@@ -534,7 +681,52 @@ export function GenealoApp() {
         onChangeSculptureMode={(nextMode) => {
           setTourActive(false);
           setSculptureMode(nextMode);
+          tactileSfx.playMagneticSnap(1.05);
           flyToOverview(nextMode);
+        }}
+        onChangeControlMode={(nextControl) => {
+          setControlMode(nextControl);
+          tactileSfx.playMagneticSnap(nextControl === 'magnetic' ? 1.1 : 0.9);
+          showToast(
+            nextControl === 'magnetic'
+              ? 'Włączono przeciąganie z magnesami'
+              : 'Włączono swobodny obrót 360°'
+          );
+        }}
+        onChangeMood={(nextMood) => {
+          setMood(nextMood);
+          tactileSfx.playMagicChord();
+        }}
+        onToggleSound={() => {
+          const next = !soundMuted;
+          setSoundMuted(next);
+          tactileSfx.setMuted(next);
+          if (!next) {
+            tactileSfx.playMagneticSnap(1.1);
+          }
+        }}
+        onSelectGeneration={(gen) => {
+          flyToGeneration(gen);
+        }}
+        onMagnetJumpPerson={(pid, openSheet = false) => {
+          setTourActive(false);
+          setMagnetPersonId(pid);
+          if (openSheet) {
+            setSelectedPersonId(pid);
+            tactileSfx.playSelectChime();
+          } else {
+            tactileSfx.playMagneticSnap(1.08);
+          }
+          flyToPerson(pid);
+        }}
+        onDismissDragHintAndSnapStart={() => {
+          setShowDragHint(false);
+          const targetId = egoPersonId || snapshot.persons[0]?.id;
+          if (targetId) {
+            setMagnetPersonId(targetId);
+            tactileSfx.playSelectChime();
+            flyToPerson(targetId);
+          }
         }}
         onToggleTour={() => {
           if (tourActive) {
@@ -543,6 +735,7 @@ export function GenealoApp() {
             setSelectedPersonId(null);
             setTourIndex(0);
             setTourActive(true);
+            tactileSfx.playSelectChime();
           }
         }}
         onNextTourStop={() => {
@@ -552,15 +745,19 @@ export function GenealoApp() {
         }}
         onResetOverview={() => {
           setTourActive(false);
+          setSelectedPersonId(null);
           flyToOverview();
         }}
         onChangeEgo={(id) => {
           setEgoPersonId(id);
+          setMagnetPersonId(id);
           flyToPerson(id);
         }}
         onJumpToPerson={(id) => {
           setTourActive(false);
           setSelectedPersonId(id);
+          setMagnetPersonId(id);
+          tactileSfx.playSelectChime();
           flyToPerson(id);
         }}
         onOpenKinship={() => setKinshipModalOpen(true)}
@@ -572,7 +769,7 @@ export function GenealoApp() {
         onSwitchSandboxPersona={handleSwitchSandboxPersona}
       />
 
-      {/* Full-bleed WebGL 3D Blender Maquette & Drone World */}
+      {/* Full-bleed WebGL 3D Sculptural Maquette & Magnetic World */}
       <main className="h-full w-full">
         <FamilyWorld3D
           persons={snapshot.persons}
@@ -580,16 +777,29 @@ export function GenealoApp() {
           unionChildren={snapshot.unionChildren}
           layout={worldLayout}
           mode={sculptureMode}
+          mood={mood}
+          controlMode={controlMode}
+          personPanelOpen={Boolean(selectedPerson)}
+          storyCountsByPersonId={storyCountsByPersonId}
           egoPersonId={egoPersonId}
           selectedPersonId={selectedPersonId}
+          magnetPersonId={magnetPersonId}
           kinshipHighlightPersonIds={kinshipPersonSet}
           kinshipHighlightUnionIds={kinshipUnionSet}
           flightCommand={flightCommand}
           tourActive={tourActive}
           onCancelTour={() => setTourActive(false)}
+          onMagnetSnap={(pid) => {
+            setMagnetPersonId(pid);
+          }}
+          onFirstGesture={() => {
+            setShowDragHint(false);
+          }}
           onSelectPerson={(id) => {
             setTourActive(false);
             setSelectedPersonId(id);
+            setMagnetPersonId(id);
+            tactileSfx.playSelectChime();
             flyToPerson(id);
           }}
           onOpenAddRelative={(id) => {
@@ -602,7 +812,7 @@ export function GenealoApp() {
       {/* Active Kinship Highlight Banner */}
       {activeKinship && (
         <div className="pointer-events-auto fixed bottom-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full px-4 py-2 spatial-glass-elevated">
-          <GitBranch className="h-4 w-4 text-[#1F1E1B]" />
+          <GitBranch className="h-4 w-4 text-[#C2410C]" />
           <span className="text-xs font-semibold text-[#1F1E1B]">
             {activeKinship.label} ({activeKinship.civilDegree}. stopień)
           </span>
@@ -617,7 +827,7 @@ export function GenealoApp() {
         </div>
       )}
 
-      {/* Spatial Profile Sheet (renders crisply beside the live 3D world) */}
+      {/* Spatial Profile Sheet */}
       <PersonSpatialSheet
         person={selectedPerson}
         tree={snapshot.tree}
@@ -643,7 +853,11 @@ export function GenealoApp() {
         onDeleteMedia={handleDeleteMedia}
         onResolveProposal={handleResolveProposal}
         onCreateInvite={async (personId) => {
-          const inv = await repo.createClaimInvite(snapshot.tree.id, user, personId);
+          const inv = await repo.createClaimInvite(
+            snapshot.tree.id,
+            user,
+            personId
+          );
           await refreshActiveTree();
           return inv;
         }}
@@ -677,6 +891,7 @@ export function GenealoApp() {
           setTourActive(false);
           setActiveKinship(res);
           if (res) {
+            tactileSfx.playMagicChord();
             setSelectedPersonId(null);
             const pts = res.pathPersonIds
               .map((pid) => worldLayout.persons.get(pid)?.position)
@@ -713,6 +928,7 @@ export function GenealoApp() {
         onResolve={handleResolveProposal}
         onJumpToPerson={(pid) => {
           setSelectedPersonId(pid);
+          setMagnetPersonId(pid);
           flyToPerson(pid);
         }}
       />
@@ -724,6 +940,7 @@ export function GenealoApp() {
         persons={snapshot.persons}
         onSelectPerson={(pid) => {
           setSelectedPersonId(pid);
+          setMagnetPersonId(pid);
           flyToPerson(pid);
         }}
       />
@@ -736,6 +953,7 @@ export function GenealoApp() {
         entries={snapshot.entries}
         onJumpToPerson={(pid) => {
           setSelectedPersonId(pid);
+          setMagnetPersonId(pid);
           flyToPerson(pid);
         }}
       />

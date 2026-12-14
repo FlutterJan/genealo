@@ -5,15 +5,19 @@ import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { createPersonPlaqueTexture } from '@/components/world3d/plaque-texture';
+import { getAccentForPerson } from '@/components/world3d/scene-palette';
 import type { PersonBlock3DLayout } from '@/lib/graph/layout3d';
 import type { Person } from '@/types/domain';
 
 interface PersonBlock3DProps {
   person: Person;
   layout: PersonBlock3DLayout;
+  storyCount: number;
   kinshipLabel?: string;
   isEgo: boolean;
   isSelected: boolean;
+  isMagnetFocused: boolean;
+  isDarkMood: boolean;
   kinshipMode: boolean;
   isOnKinshipPath: boolean;
   onSelectPerson: (personId: string) => void;
@@ -21,37 +25,57 @@ interface PersonBlock3DProps {
 }
 
 /**
- * Physical bevelled 3D Blender clay/ceramic monolith representing a family member in 3D space.
- * Smoothly interpolates position & rotation when switching between Tree 3D and Terrace 3D modes.
+ * Physical bevelled 3D monolith with expressive generational accent rim,
+ * magnetic ground aura, spring bloom entrance, and lantern glow in Night Garden mode.
  */
 export function PersonBlock3D({
   person,
   layout,
+  storyCount,
   kinshipLabel,
   isEgo,
   isSelected,
+  isMagnetFocused,
+  isDarkMood,
   kinshipMode,
   isOnKinshipPath,
   onSelectPerson,
   onOpenAddRelative,
 }: PersonBlock3DProps) {
   const groupRef = useRef<THREE.Group>(null);
+  const haloRef = useRef<THREE.Mesh>(null);
   const [hovered, setHovered] = useState(false);
   const [plusHovered, setPlusHovered] = useState(false);
+  const spawnScaleRef = useRef(0.05);
 
   const dimmed = kinshipMode && !isOnKinshipPath;
   const highlighted = kinshipMode && isOnKinshipPath;
+  const accent = getAccentForPerson(layout.generation, isEgo);
 
   const plaqueTexture = useMemo(
     () =>
       createPersonPlaqueTexture({
         person,
+        generation: layout.generation,
+        storyCount,
         kinshipLabel,
         isEgo,
         isSelected,
+        isMagnetFocused,
         isHighlighted: highlighted,
+        isDarkMood,
       }),
-    [person, kinshipLabel, isEgo, isSelected, highlighted]
+    [
+      person,
+      layout.generation,
+      storyCount,
+      kinshipLabel,
+      isEgo,
+      isSelected,
+      isMagnetFocused,
+      highlighted,
+      isDarkMood,
+    ]
   );
 
   useEffect(() => {
@@ -70,14 +94,15 @@ export function PersonBlock3D({
 
   useFrame((state, delta) => {
     if (!groupRef.current) return;
-    const t = 1 - Math.exp(-delta * 6.5);
-    const hoverLift = hovered || isSelected ? 0.18 : 0;
+    const t = 1 - Math.exp(-delta * 7.5);
+    const activeLift =
+      isSelected || isMagnetFocused ? 0.24 : hovered ? 0.16 : 0;
     const breathe =
-      Math.sin(state.clock.elapsedTime * 1.4 + layout.position[0] * 0.7) * 0.025;
+      Math.sin(state.clock.elapsedTime * 1.5 + layout.position[0] * 0.7) * 0.025;
 
     targetVec.set(
       layout.position[0],
-      layout.position[1] + hoverLift + breathe,
+      layout.position[1] + activeLift + breathe,
       layout.position[2]
     );
     groupRef.current.position.lerp(targetVec, t);
@@ -86,15 +111,34 @@ export function PersonBlock3D({
       layout.rotationY,
       t
     );
+
+    // Smooth bloom-in entrance & magnetic focus pop
+    const goalScale = isSelected || isMagnetFocused ? 1.055 : hovered ? 1.025 : 1;
+    spawnScaleRef.current = THREE.MathUtils.lerp(spawnScaleRef.current, goalScale, t);
+    groupRef.current.scale.setScalar(spawnScaleRef.current);
+
+    if (haloRef.current) {
+      const pulse = 1 + Math.sin(state.clock.elapsedTime * 3.4) * 0.06;
+      haloRef.current.scale.set(pulse, pulse, 1);
+    }
   });
 
-  const blockColor = isSelected || highlighted
-    ? '#F3ECE0'
-    : hovered
-      ? '#EDE5D3'
-      : '#E6DEC9';
+  const blockBodyColor = isDarkMood
+    ? isSelected || isMagnetFocused
+      ? '#273549'
+      : '#1D2837'
+    : isSelected || isMagnetFocused || highlighted
+      ? '#FBF7EE'
+      : hovered
+        ? '#F4EDE0'
+        : '#EAE1CE';
 
-  const plinthColor = isEgo || isSelected || highlighted ? '#2D2A24' : '#CFC6B2';
+  const plinthColor =
+    isEgo || isSelected || isMagnetFocused || highlighted
+      ? accent.vivid
+      : isDarkMood
+        ? '#334155'
+        : accent.primary;
 
   return (
     <group
@@ -102,26 +146,41 @@ export function PersonBlock3D({
       position={layout.position}
       rotation={[0, layout.rotationY, 0]}
     >
-      {/* Travertine pedestal base under block */}
+      {/* Colored generational pedestal base under block */}
       <RoundedBox
-        args={[2.3, 0.14, 0.5]}
-        radius={0.05}
+        args={[2.32, 0.16, 0.54]}
+        radius={0.06}
         smoothness={3}
-        position={[0, -0.73, 0]}
+        position={[0, -0.74, 0]}
         castShadow
         receiveShadow
       >
         <meshStandardMaterial
           color={plinthColor}
-          roughness={0.85}
+          emissive={isMagnetFocused || isSelected || highlighted ? accent.vivid : '#000000'}
+          emissiveIntensity={isMagnetFocused || isSelected ? 0.32 : 0}
+          roughness={0.52}
+          metalness={0.12}
           transparent={dimmed}
-          opacity={dimmed ? 0.32 : 1}
+          opacity={dimmed ? 0.3 : 1}
         />
       </RoundedBox>
 
-      {/* Main bevelled 3D ceramic/clay monolith */}
+      {/* Magnetic target glow ring underneath when snapped or selected */}
+      {(isMagnetFocused || isSelected || highlighted) && (
+        <mesh
+          ref={haloRef}
+          position={[0, -0.82, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+        >
+          <ringGeometry args={[1.18, 1.34, 48]} />
+          <meshBasicMaterial color={accent.vivid} transparent opacity={0.75} />
+        </mesh>
+      )}
+
+      {/* Main bevelled 3D monolith */}
       <RoundedBox
-        args={[2.18, 1.38, 0.36]}
+        args={[2.18, 1.38, 0.38]}
         radius={0.13}
         smoothness={4}
         castShadow
@@ -140,41 +199,44 @@ export function PersonBlock3D({
         }}
       >
         <meshStandardMaterial
-          color={blockColor}
-          roughness={0.55}
-          metalness={0.03}
+          color={blockBodyColor}
+          roughness={0.45}
+          metalness={0.05}
           transparent={dimmed}
-          opacity={dimmed ? 0.34 : 1}
+          opacity={dimmed ? 0.32 : 1}
         />
       </RoundedBox>
 
-      {/* High-DPI CanvasTexture Plaque on front face */}
-      <mesh position={[0, 0, 0.184]}>
+      {/* High-DPI CanvasTexture Plaque on front face (self-lit obsidian lantern in Night Garden) */}
+      <mesh position={[0, 0, 0.194]}>
         <planeGeometry args={[2.0, 1.24]} />
         <meshStandardMaterial
           map={plaqueTexture}
-          roughness={0.62}
-          metalness={0.01}
+          emissiveMap={plaqueTexture}
+          emissive="#FFFDF8"
+          emissiveIntensity={isDarkMood ? 0.65 : 0}
+          roughness={0.52}
+          metalness={0.02}
           transparent
-          opacity={dimmed ? 0.36 : 1}
+          opacity={dimmed ? 0.34 : 1}
         />
       </mesh>
 
-      {/* Back stone detail */}
-      <mesh position={[0, 0, -0.183]} rotation={[0, Math.PI, 0]}>
-        <planeGeometry args={[1.65, 0.92]} />
+      {/* Colored back accent plate so 360° view stays vibrant */}
+      <mesh position={[0, 0, -0.193]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[1.7, 0.96]} />
         <meshStandardMaterial
-          color="#D8CFBA"
-          roughness={0.8}
+          color={accent.primary}
+          roughness={0.68}
           transparent={dimmed}
-          opacity={dimmed ? 0.3 : 1}
+          opacity={dimmed ? 0.25 : 0.88}
         />
       </mesh>
 
-      {/* Floating 3D "+" pebble button when hovered or selected */}
-      {(hovered || isSelected) && (
+      {/* Floating 3D "+" pebble button in vibrant accent color */}
+      {(hovered || isSelected || isMagnetFocused) && (
         <group
-          position={[1.22, 0.56, 0.12]}
+          position={[1.24, 0.56, 0.14]}
           onPointerOver={(e) => {
             e.stopPropagation();
             setPlusHovered(true);
@@ -188,18 +250,22 @@ export function PersonBlock3D({
             onOpenAddRelative(person.id);
           }}
         >
-          <mesh castShadow scale={plusHovered ? 1.15 : 1}>
-            <sphereGeometry args={[0.21, 20, 20]} />
-            <meshStandardMaterial color="#1F1E1B" roughness={0.4} />
+          <mesh castShadow scale={plusHovered ? 1.18 : 1}>
+            <sphereGeometry args={[0.22, 22, 22]} />
+            <meshStandardMaterial
+              color={accent.vivid}
+              emissive={accent.vivid}
+              emissiveIntensity={0.22}
+              roughness={0.32}
+            />
           </mesh>
-          {/* Sculpted 3D '+' cross */}
-          <mesh position={[0, 0, 0.19]}>
-            <boxGeometry args={[0.17, 0.04, 0.04]} />
-            <meshStandardMaterial color="#F7F3E6" />
+          <mesh position={[0, 0, 0.2]}>
+            <boxGeometry args={[0.18, 0.042, 0.042]} />
+            <meshStandardMaterial color="#FFFDF8" />
           </mesh>
-          <mesh position={[0, 0, 0.19]}>
-            <boxGeometry args={[0.04, 0.17, 0.04]} />
-            <meshStandardMaterial color="#F7F3E6" />
+          <mesh position={[0, 0, 0.2]}>
+            <boxGeometry args={[0.042, 0.18, 0.042]} />
+            <meshStandardMaterial color="#FFFDF8" />
           </mesh>
         </group>
       )}

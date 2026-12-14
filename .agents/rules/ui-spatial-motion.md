@@ -1,19 +1,15 @@
 ---
-description: Enforce Warm Cream & Stone Grayscale palette, WebGL 3D Blender clay maquette lighting, drone camera comfort, and accessibility across UI & 3D files.
+description: Enforce expressive modern minimalist color accents, deep 3D chiaroscuro shadows, magnetic drag-and-snap UX, and silky transitions across UI & 3D files.
 trigger: glob
 globs: "src/**/*.{tsx,ts,css}"
 ---
 
-# Reguły UI & Sceny WebGL 3D (`ui-spatial-motion`)
+# Reguły UI, Koloru, Cienia i Magnetycznego Sterowania 3D (`ui-spatial-motion`)
 
-1. **Paleta Warm Cream & Grayscale:**
-   - Tło sceny WebGL i UI: `#F3EDE0` / `#F7F3E6` (`--bg-canvas`) i `#EFE9D6` (`--bg-canvas-depth`). ZAKAZ `#FFFFFF` i `#000000`.
-   - Powierzchnie szklane HUD: `rgba(253, 250, 241, 0.84)` z `backdrop-filter: blur(20px)`.
-   - Teksty wyłącznie w ciepłych szarościach: główny `#1F1E1B` (AAA), wtórny `#57544C`, pomocniczy `#8A867B`.
-2. **Scena 3D i Kamera Drona:**
-   - Oświetlenie wyłącznie proceduralne (3-point studio + `<ContactShadows />` + wykładnicza mgła `#F3EDE0`). Nigdy nie pobieraj zewnętrznych plików `.hdr` z CDN.
-   - Klocki 3D (`PersonBlock3D`) mają fizyczną grubość, fazowane krawędzie (`RoundedBox`) i wysokiej rozdzielczości `CanvasTexture`.
-   - Wszelkie loty drona (`DroneCameraRig`) natychmiast oddają kontrolę przy ręcznym ruchu myszą lub dotykiem.
-3. **Ergonomia:**
-   - W trybie desktop panel osoby otwiera się obok ostrej sceny 3D (bez rozmywania płótna 3D).
-   - Respektuj `useReducedMotion()` oraz min. `44x44px` pola dotykowe.
+1. **Nowoczesny Minimalizm + Wyraziste Akcenty i Cienie:**
+   - Czysty, spokojny szkielet UI (ciepła porcelana `#FAF7F0` i głęboki grafit `#181715`, lub głęboki nocny łupek `#0F1419` w trybie Nocny Ogród) ożywiony nasyconymi akcentami pokoleń: Szmaragd (`#0D9488`), Terakota (`#EA580C`), Królewskie Indygo (`#4F46E5`), Złoty Bursztyn (`#D97706` dla Ego) i Koral (`#E11D48`).
+   - Mocny, rzeźbiarski światłocień 3D: wyraźny kontrast światła kluczowego do cienia, wielowarstwowe cienie rzucane na podłoże i świetliste obrysy aktywnych gałęzi.
+2. **Sterowanie Przeciąganiem z Magnesami (`MagneticCameraRig`):**
+   - Główna interakcja to naturalne przeciąganie (1 palcem lub myszą): ruch poziomy obraca karuzelę drzewa z bezwładnością i **magnetycznie dociąga (snap)** najbliższy klocek na środek kadru; ruch pionowy lub suwak pokoleń płynnie przesuwa piętra z magnetycznym zatrzaskiem.
+3. **Przejścia i Zmysłowość:**
+   - Każde przyciągnięcie magnesu i zmiana widoku ma sprężystą fizykę (spring) oraz opcjonalny subtelny mikro-dźwięk Web Audio.

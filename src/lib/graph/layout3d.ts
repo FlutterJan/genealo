@@ -51,8 +51,18 @@ export interface World3DLayoutResult {
   branches: BranchTube3DLayout[];
   leaves: LeafBud3DLayout[];
   terraces: TerraceStep3DLayout[];
+  generationOrder: Map<number, string[]>;
   maxGeneration: number;
   boundsRadius: number;
+}
+
+export interface MagneticNeighbors {
+  parents: string[];
+  spouses: string[];
+  siblings: string[];
+  children: string[];
+  prevInGenId: string | null;
+  nextInGenId: string | null;
 }
 
 function hashSeed(input: string): number {
@@ -197,6 +207,7 @@ export function computeWorld3DLayout(
       branches,
       leaves,
       terraces,
+      generationOrder: new Map(),
       maxGeneration: 0,
       boundsRadius: 6,
     };
@@ -303,28 +314,41 @@ export function computeWorld3DLayout(
     const avgZ =
       pLayouts.reduce((acc, l) => acc + l.position[2], 0) / pLayouts.length;
 
-    const width =
+    const chordDist =
       pLayouts.length === 2
-        ? Math.max(
-            1.1,
-            Math.hypot(
-              pLayouts[0].position[0] - pLayouts[1].position[0],
-              pLayouts[0].position[2] - pLayouts[1].position[2]
-            )
+        ? Math.hypot(
+            pLayouts[1].position[0] - pLayouts[0].position[0],
+            pLayouts[1].position[2] - pLayouts[0].position[2]
           )
         : 0.9;
 
-    const avgRot =
+    const isSpanningNonAdjacent = pLayouts.length === 2 && chordDist > 3.8;
+    const width =
+      pLayouts.length === 2 ? Math.max(0.8, chordDist - 0.35) : 0.9;
+
+    const bridgeRotY =
+      pLayouts.length === 2
+        ? Math.atan2(
+            -(pLayouts[1].position[2] - pLayouts[0].position[2]),
+            pLayouts[1].position[0] - pLayouts[0].position[0]
+          )
+        : pLayouts[0].rotationY;
+
+    const recess = isSpanningNonAdjacent ? 0.28 : 0.08;
+    const normAngle =
       pLayouts.reduce((acc, l) => acc + l.rotationY, 0) / pLayouts.length;
+    const bx = avgX - Math.sin(normAngle) * recess;
+    const bz = avgZ - Math.cos(normAngle) * recess;
+    const by = isSpanningNonAdjacent ? avgY - 0.74 : avgY - 0.14;
 
     unions.set(u.id, {
       id: u.id,
       position: [
-        Number(avgX.toFixed(3)),
-        Number((avgY - 0.12).toFixed(3)),
-        Number(avgZ.toFixed(3)),
+        Number(bx.toFixed(3)),
+        Number(by.toFixed(3)),
+        Number(bz.toFixed(3)),
       ],
-      rotationY: Number(avgRot.toFixed(3)),
+      rotationY: Number(bridgeRotY.toFixed(3)),
       width: Number(width.toFixed(3)),
       partnerPositions: pLayouts.map((l) => l.position),
     });
@@ -388,12 +412,12 @@ export function computeWorld3DLayout(
         fromUnionId: uc.unionId,
         toPersonId: uc.childId,
         startRadius: 0.14,
-        endRadius: 0.065,
+        endRadius: 0.068,
         points: [
-          [ux, uy - 0.42, uz],
-          [ux * 0.72 + midX * 0.28, uy + (cy - uy) * 0.28, uz * 0.72 + midZ * 0.28],
-          [midX * 0.92, uy + (cy - uy) * 0.62, midZ * 0.92],
-          [cx, cy - 0.62, cz],
+          [ux, uy - 0.34, uz],
+          [ux * 0.72 + midX * 0.28, uy + (cy - uy) * 0.26, uz * 0.72 + midZ * 0.28],
+          [midX * 0.9, uy + (cy - uy) * 0.58, midZ * 0.9],
+          [cx, cy - 0.74, cz],
         ],
       });
     } else {
@@ -401,13 +425,13 @@ export function computeWorld3DLayout(
         id: `conduit_${uc.id}`,
         fromUnionId: uc.unionId,
         toPersonId: uc.childId,
-        startRadius: 0.09,
-        endRadius: 0.055,
+        startRadius: 0.088,
+        endRadius: 0.056,
         points: [
-          [ux, uy - 0.35, uz],
-          [ux, uy - 0.75, uz + (cz - uz) * 0.3],
-          [cx, cy + 0.35, uz + (cz - uz) * 0.72],
-          [cx, cy - 0.55, cz],
+          [ux, uy - 0.46, uz - 0.08],
+          [ux, uy - 0.84, uz + (cz - uz) * 0.34],
+          [cx, cy - 0.76, uz + (cz - uz) * 0.76],
+          [cx, cy - 0.76, cz - 0.16],
         ],
       });
     }
@@ -448,7 +472,61 @@ export function computeWorld3DLayout(
     branches,
     leaves,
     terraces,
+    generationOrder: byGen,
     maxGeneration: maxGen,
     boundsRadius: Number(maxDist.toFixed(2)),
+  };
+}
+
+/**
+ * Pure helper returning immediate family & same-generation rail neighbors
+ * for quick magnetic jumps around an active 3D person block.
+ */
+export function getMagneticNeighbors(
+  graph: FamilyGraphData,
+  layout: World3DLayoutResult,
+  personId: string
+): MagneticNeighbors {
+  const adj = buildGraphAdjacency(graph);
+  const pLayout = layout.persons.get(personId);
+
+  const parents = new Set<string>();
+  const siblings = new Set<string>();
+  for (const pu of adj.parentUnionsByChildId.get(personId) ?? []) {
+    for (const parentId of pu.partnerIds) {
+      if (parentId !== personId) parents.add(parentId);
+    }
+    for (const uc of adj.childrenByUnionId.get(pu.id) ?? []) {
+      if (uc.childId !== personId) siblings.add(uc.childId);
+    }
+  }
+
+  const spouses = new Set<string>();
+  const children = new Set<string>();
+  for (const u of adj.unionsByPartnerId.get(personId) ?? []) {
+    for (const partnerId of u.partnerIds) {
+      if (partnerId !== personId) spouses.add(partnerId);
+    }
+    for (const uc of adj.childrenByUnionId.get(u.id) ?? []) {
+      if (uc.childId !== personId) children.add(uc.childId);
+    }
+  }
+
+  let prevInGenId: string | null = null;
+  let nextInGenId: string | null = null;
+  if (pLayout) {
+    const genIds = layout.generationOrder.get(pLayout.generation) ?? [];
+    const idx = genIds.indexOf(personId);
+    if (idx > 0) prevInGenId = genIds[idx - 1];
+    if (idx >= 0 && idx < genIds.length - 1) nextInGenId = genIds[idx + 1];
+  }
+
+  return {
+    parents: [...parents],
+    spouses: [...spouses],
+    siblings: [...siblings],
+    children: [...children],
+    prevInGenId,
+    nextInGenId,
   };
 }

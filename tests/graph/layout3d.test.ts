@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { computeWorld3DLayout } from '@/lib/graph/layout3d';
+import {
+  computeWorld3DLayout,
+  getMagneticNeighbors,
+} from '@/lib/graph/layout3d';
 import type { FamilyGraphData } from '@/lib/graph/engine';
 
 const now = '2026-12-14T11:00:00.000Z';
@@ -82,5 +85,19 @@ describe('3D Sculptural Tree & Terrace Layout Engine', () => {
     // Root stands higher on top terrace; younger generation cascades forward in +Z
     expect(rootPos[1]).toBeGreaterThan(janPos[1]);
     expect(janPos[2]).toBeGreaterThan(rootPos[2]);
+  });
+
+  it('exposes ordered generation rails and magnetic family neighbors', () => {
+    const layout = computeWorld3DLayout(graph, 'tree');
+    expect(layout.generationOrder.get(3)).toEqual(['p_jan', 'p_zofia']);
+
+    const dadNeighbors = getMagneticNeighbors(graph, layout, 'p_dad');
+    expect(dadNeighbors.parents).toEqual(expect.arrayContaining(['p_mid1', 'p_mid2']));
+    expect(dadNeighbors.spouses).toEqual(['p_mom']);
+    expect(dadNeighbors.children).toEqual(expect.arrayContaining(['p_jan', 'p_zofia']));
+
+    const janNeighbors = getMagneticNeighbors(graph, layout, 'p_jan');
+    expect(janNeighbors.nextInGenId).toBe('p_zofia');
+    expect(janNeighbors.prevInGenId).toBeNull();
   });
 });

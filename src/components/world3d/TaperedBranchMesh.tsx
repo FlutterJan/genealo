@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Vec3 } from '@/lib/graph/layout3d';
 
@@ -8,14 +9,14 @@ interface TaperedBranchMeshProps {
   points: Vec3[];
   startRadius: number;
   endRadius: number;
+  baseColor: string;
+  accentColor?: string;
   isTrunk?: boolean;
   highlighted?: boolean;
+  magnetActive?: boolean;
   dimmed?: boolean;
 }
 
-/**
- * Generates a tapered organic 3D tube along a Catmull-Rom spline curve.
- */
 function buildTaperedTubeGeometry(
   points: Vec3[],
   startRadius: number,
@@ -82,40 +83,55 @@ export function TaperedBranchMesh({
   points,
   startRadius,
   endRadius,
+  baseColor,
+  accentColor = '#F59E0B',
   isTrunk = false,
   highlighted = false,
+  magnetActive = false,
   dimmed = false,
 }: TaperedBranchMeshProps) {
+  const matRef = useRef<THREE.MeshStandardMaterial>(null);
+
+  const scaleMult = highlighted ? 1.42 : magnetActive ? 1.18 : 1;
   const geometry = useMemo(
     () =>
       buildTaperedTubeGeometry(
         points,
-        highlighted ? startRadius * 1.35 : startRadius,
-        highlighted ? endRadius * 1.35 : endRadius,
-        isTrunk ? 36 : 24,
+        startRadius * scaleMult,
+        endRadius * scaleMult,
+        isTrunk ? 38 : 26,
         isTrunk ? 14 : 10
       ),
-    [points, startRadius, endRadius, isTrunk, highlighted]
+    [points, startRadius, endRadius, isTrunk, scaleMult]
   );
 
   useEffect(() => {
     return () => geometry.dispose();
   }, [geometry]);
 
-  const color = highlighted
-    ? '#1F1E1B'
-    : isTrunk
-      ? '#4A453B'
-      : '#6D675B';
+  useFrame((state) => {
+    if (!matRef.current) return;
+    if (highlighted || magnetActive) {
+      const pulse = 0.35 + Math.sin(state.clock.elapsedTime * 3.2) * 0.18;
+      matRef.current.emissiveIntensity = highlighted ? pulse + 0.25 : pulse * 0.65;
+    } else {
+      matRef.current.emissiveIntensity = 0;
+    }
+  });
+
+  const color = highlighted || magnetActive ? accentColor : baseColor;
 
   return (
     <mesh geometry={geometry} castShadow receiveShadow>
       <meshStandardMaterial
+        ref={matRef}
         color={color}
-        roughness={highlighted ? 0.45 : 0.82}
-        metalness={highlighted ? 0.08 : 0.02}
+        emissive={highlighted || magnetActive ? accentColor : '#000000'}
+        emissiveIntensity={0}
+        roughness={highlighted || magnetActive ? 0.35 : 0.78}
+        metalness={highlighted || magnetActive ? 0.14 : 0.04}
         transparent={dimmed}
-        opacity={dimmed ? 0.24 : 1}
+        opacity={dimmed ? 0.22 : 1}
       />
     </mesh>
   );

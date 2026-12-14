@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getAccentForPerson } from '@/components/world3d/scene-palette';
 import type { Person } from '@/types/domain';
 
 function formatLifespan(p: Person): string {
@@ -42,17 +43,31 @@ function truncateText(
   return `${out}…`;
 }
 
+function formatPolishEntriesCount(count: number): string {
+  if (count === 1) return '1 wpis';
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${count} wpisy`;
+  }
+  return `${count} wpisów`;
+}
+
 export interface PlaqueRenderParams {
   person: Person;
+  generation: number;
+  storyCount: number;
   kinshipLabel?: string;
   isEgo: boolean;
   isSelected: boolean;
+  isMagnetFocused: boolean;
   isHighlighted: boolean;
+  isDarkMood?: boolean;
 }
 
 /**
- * Generates a high-DPI (1024x640) CanvasTexture plaque for a physical 3D Blender block.
- * Supports full Polish diacritics and async avatar image updates.
+ * Generates a high-DPI (1024x640) CanvasTexture plaque with expressive generational color accents,
+ * crisp Polish typography, and story richness indicators.
  */
 export function createPersonPlaqueTexture(
   params: PlaqueRenderParams
@@ -68,31 +83,63 @@ export function createPersonPlaqueTexture(
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
 
+  const accent = getAccentForPerson(params.generation, params.isEgo);
+  const active = params.isSelected || params.isHighlighted || params.isMagnetFocused;
+  const dark = Boolean(params.isDarkMood);
+
   const draw = (avatarImg?: HTMLImageElement) => {
     if (!ctx) return;
     ctx.clearRect(0, 0, width, height);
 
-    // Warm cream ceramic plaque background
-    roundRectPath(ctx, 16, 16, width - 32, height - 32, 54);
-    ctx.fillStyle = params.isSelected || params.isHighlighted ? '#FBF8EE' : '#FAF5E7';
+    // Main card surface (warm alabaster in day/sunset, deep obsidian lantern in night)
+    roundRectPath(ctx, 14, 14, width - 28, height - 28, 52);
+    ctx.fillStyle = dark
+      ? active
+        ? '#1C2A3E'
+        : '#152030'
+      : active
+        ? '#FFFDF8'
+        : '#FAF6EC';
     ctx.fill();
 
-    // Specular subtle border
-    ctx.lineWidth = params.isSelected || params.isHighlighted ? 12 : 4;
-    ctx.strokeStyle =
-      params.isSelected || params.isHighlighted
-        ? '#1F1E1B'
-        : 'rgba(31, 30, 27, 0.14)';
+    // Subtle top sheen gradient
+    const grad = ctx.createLinearGradient(0, 14, 0, height - 14);
+    if (dark) {
+      grad.addColorStop(0, 'rgba(148, 163, 184, 0.14)');
+      grad.addColorStop(1, 'rgba(15, 23, 42, 0.25)');
+    } else {
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+      grad.addColorStop(1, 'rgba(232, 223, 204, 0.2)');
+    }
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Expressive left color accent ribbon clipped inside card
+    ctx.save();
+    roundRectPath(ctx, 14, 14, width - 28, height - 28, 52);
+    ctx.clip();
+    ctx.fillStyle = accent.vivid;
+    ctx.fillRect(14, 14, 24, height - 28);
+    ctx.restore();
+
+    // Crisp outer frame
+    roundRectPath(ctx, 14, 14, width - 28, height - 28, 52);
+    ctx.lineWidth = active ? 12 : 5;
+    ctx.strokeStyle = active
+      ? accent.vivid
+      : dark
+        ? 'rgba(248, 250, 252, 0.18)'
+        : 'rgba(24, 23, 21, 0.14)';
     ctx.stroke();
 
-    // Top-left avatar medallion
-    const avX = 76;
+    // Saturated jewel medallion for avatar / initials
+    const avX = 82;
     const avY = 74;
-    const avSize = 216;
+    const avSize = 214;
     ctx.save();
-    roundRectPath(ctx, avX, avY, avSize, avSize, 46);
+    roundRectPath(ctx, avX, avY, avSize, avSize, 48);
     ctx.clip();
-    ctx.fillStyle = '#EAE2CE';
+    ctx.fillStyle = accent.medallionBg;
     ctx.fillRect(avX, avY, avSize, avSize);
 
     if (avatarImg) {
@@ -107,7 +154,7 @@ export function createPersonPlaqueTexture(
         dh
       );
     } else {
-      ctx.fillStyle = '#1F1E1B';
+      ctx.fillStyle = accent.medallionInk;
       ctx.font = '700 84px Inter, system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -115,81 +162,95 @@ export function createPersonPlaqueTexture(
     }
     ctx.restore();
 
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(31, 30, 27, 0.12)';
-    roundRectPath(ctx, avX, avY, avSize, avSize, 46);
+    // Subtle colored ring around medallion
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = accent.softBg;
+    roundRectPath(ctx, avX, avY, avSize, avSize, 48);
     ctx.stroke();
 
-    // Person Name & Details (strictly warm stone grayscale)
-    const textX = 336;
-    const maxTextW = width - textX - 72;
+    // Typography block
+    const textX = 338;
+    const maxTextW = width - textX - 68;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
 
-    ctx.fillStyle = '#1F1E1B';
-    ctx.font = '700 62px Inter, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = dark ? '#F8F4EC' : '#181715';
+    ctx.font = '700 64px Inter, system-ui, -apple-system, sans-serif';
     ctx.fillText(
       truncateText(ctx, params.person.firstName, maxTextW),
       textX,
-      148
+      146
     );
 
     ctx.font = '600 56px Inter, system-ui, -apple-system, sans-serif';
     ctx.fillText(
       truncateText(ctx, params.person.lastName, maxTextW),
       textX,
-      216
+      214
     );
 
     if (params.person.maidenName) {
-      ctx.fillStyle = '#8A867B';
+      ctx.fillStyle = dark ? '#94A3B8' : '#78736A';
       ctx.font = '500 34px Inter, system-ui, -apple-system, sans-serif';
       ctx.fillText(
         truncateText(ctx, `z d. ${params.person.maidenName}`, maxTextW),
         textX,
-        266
+        264
       );
     }
 
-    ctx.fillStyle = '#57544C';
-    ctx.font = '500 38px Inter, system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = dark ? '#CBD5E1' : '#4A4740';
+    ctx.font = '600 38px Inter, system-ui, -apple-system, sans-serif';
     ctx.fillText(
       formatLifespan(params.person),
       textX,
-      params.person.maidenName ? 320 : 284
+      params.person.maidenName ? 318 : 282
     );
 
-    // Subtle divider
-    ctx.fillStyle = 'rgba(31, 30, 27, 0.1)';
-    ctx.fillRect(76, 434, width - 152, 3);
+    // Divider
+    ctx.fillStyle = dark
+      ? 'rgba(248, 250, 252, 0.12)'
+      : 'rgba(24, 23, 21, 0.09)';
+    ctx.fillRect(82, 430, width - 150, 3);
 
-    // Bottom kinship pill
+    // Bottom colorful kinship badge pill
     const badgeLabel = params.isEgo
-      ? 'Ty (Ego)'
+      ? '★ Ty (Ego)'
       : params.kinshipLabel || 'Członek rodu';
-    ctx.font = '600 34px Inter, system-ui, -apple-system, sans-serif';
-    const badgeText = truncateText(ctx, badgeLabel, 540);
-    const pillW = Math.min(620, ctx.measureText(badgeText).width + 76);
-    const pillH = 74;
-    const pillY = 482;
+    ctx.font = '700 34px Inter, system-ui, -apple-system, sans-serif';
+    const badgeText = truncateText(ctx, badgeLabel, 520);
+    const pillW = Math.min(600, ctx.measureText(badgeText).width + 76);
+    const pillH = 76;
+    const pillY = 478;
 
-    roundRectPath(ctx, 76, pillY, pillW, pillH, 37);
-    ctx.fillStyle = params.isEgo ? '#1F1E1B' : '#EAE2CE';
+    roundRectPath(ctx, 82, pillY, pillW, pillH, 38);
+    ctx.fillStyle = params.isEgo
+      ? accent.vivid
+      : dark
+        ? accent.medallionBg
+        : accent.softBg;
     ctx.fill();
 
-    ctx.fillStyle = params.isEgo ? '#F7F3E6' : '#1F1E1B';
+    ctx.fillStyle =
+      params.isEgo || dark ? accent.medallionInk : accent.primary;
     ctx.textBaseline = 'middle';
-    ctx.fillText(badgeText, 114, pillY + pillH / 2 + 2);
+    ctx.fillText(badgeText, 120, pillY + pillH / 2 + 2);
 
-    // Right status label
+    // Right story count or interactive cue
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#8A867B';
-    ctx.font = '500 30px Inter, system-ui, -apple-system, sans-serif';
-    ctx.fillText(
-      params.person.claimedByUid ? '● Własny profil' : 'Kliknij, aby otworzyć',
-      width - 76,
-      pillY + pillH / 2 + 2
-    );
+    if (params.storyCount > 0) {
+      ctx.fillStyle = dark ? accent.vivid : accent.primary;
+      ctx.font = '700 31px Inter, system-ui, -apple-system, sans-serif';
+      ctx.fillText(
+        `✦ ${formatPolishEntriesCount(params.storyCount)}`,
+        width - 72,
+        pillY + pillH / 2 + 2
+      );
+    } else {
+      ctx.fillStyle = dark ? '#94A3B8' : '#8A8479';
+      ctx.font = '500 29px Inter, system-ui, -apple-system, sans-serif';
+      ctx.fillText('Dotknij karty →', width - 72, pillY + pillH / 2 + 2);
+    }
 
     texture.needsUpdate = true;
   };

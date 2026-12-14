@@ -1,23 +1,18 @@
 ---
 name: webgl-drone-scene
-description: Guidelines for Genealo's Three.js / React Three Fiber 3D sculptural tree maquette, procedural Blender clay lighting, high-DPI CanvasTexture plaques, and drone camera physics.
+description: Guidelines for Genealo's Three.js / React Three Fiber 3D sculptural tree maquette, magnetic drag-and-snap camera physics, generational jewel accents, and 3 lighting moods.
 ---
 
-# WebGL 3D Sculptural Tree & Drone Rig (`webgl-drone-scene`)
+# WebGL 3D Sculptural Tree & Magnetic Rig (`webgl-drone-scene`)
 
-## 1. Blender Clay-Render Studio & Atmosphere
-- Background & exponential fog: `#F3EDE0` (`<fog attach="fog" args={['#F3EDE0', 22, 62]} />`) — warm cream sky dissolving distant edges cleanly.
-- Self-contained 3-point lighting (ZERO external CDN HDRI fetches):
-  - `<ambientLight intensity={0.75} color="#FFF8E8" />`
-  - `<hemisphereLight args={['#FFFDF5', '#D6CCB6', 0.85]} />`
-  - Key shadow `<directionalLight position={[14, 24, 16]} intensity={1.45} castShadow shadow-mapSize={[2048, 2048]} />`
-  - Warm rim `<directionalLight position={[-12, 10, -14]} intensity={0.45} color="#EFE3C6" />`
-  - Ground `<ContactShadows opacity={0.34} scale={46} blur={2.4} far={16} color="#3B362D" />`
+## 1. 3 Lighting Moods & High-Contrast Chiaroscuro Shadows
+- Defined in `src/components/world3d/scene-palette.ts` (`MOOD_THEMES`: `studio`, `sunset`, `night`) and smoothly interpolated in `SceneAtmosphereRig` (`FamilyWorld3D.tsx`).
+- Strong directional sun (`intensity: 1.45..2.75`, `2048x2048` shadow map) paired with low ambient fill (`0.34..0.42`) and grounded `<ContactShadows opacity={0.56..0.75} />` for sculpted architectural shadows. Zero external CDN HDRI or audio files.
 
-## 2. Physical Blocks & High-DPI CanvasTexture Plaques
-- Monolith body: bevelled `<RoundedBox args={[2.18, 1.38, 0.36]} radius={0.13} smoothness={4} castShadow receiveShadow />` + stone plinth base.
-- Plaques rendered to `1024x640` `THREE.CanvasTexture` (`anisotropy: 8`, `SRGBColorSpace`) so Polish diacritics (`ą ć ę ł ń ó ś ź ż`) render razor-sharp without DOM `<Html>` jitter. Always dispose textures on unmount.
+## 2. Physical Monoliths, Jewel Accents & High-DPI Plaques
+- Generational jewel accents (`Terracotta #C2410C`, `Emerald #0F766E`, `Indigo #4338CA`, `Coral #BE123C`, Ego `Amber #D97706`) color each block's pedestal, ground magnetic halo ring, left plaque ribbon, and avatar medallion.
+- Plaques render to `1024x640` `THREE.CanvasTexture` (`SRGBColorSpace`, `anisotropy: 8`), switching automatically to dark obsidian OLED lantern surfaces (`#152030`) with `emissiveMap` glow in `night` mood.
 
-## 3. Drone Camera Physics (`DroneCameraRig`)
-- Swoop flights follow a quadratic 3D Bezier arc with gentle altitude lift and lateral roll banking (`±0.035 rad`) that settles upright.
-- Free glide via `WASD`/Arrows + `Q`/`E`, disabled while typing in inputs. Manual pointer drag cancels auto-flight immediately.
+## 3. Magnetic Drag-and-Snap Rig (`DroneCameraRig.tsx`)
+- Default `'magnetic'` mode maps 1-finger / left-mouse drag (`dx`, `dy`) across continuous generation & sibling rails with inertia, magnetic spring detents, gimbal banking (`±0.038 rad`), and procedural Web Audio clicks (`tactile-sfx.ts`).
+- Optional `'orbit'` (`360°`) mode enables full `<OrbitControls>` inspection around the sculpture.
