@@ -1,11 +1,14 @@
 import {
+  buildImportedTreeSnapshot,
   canViewerReadScopedItem,
   type AddRelativeInput,
   type CreateTreeInput,
   type GenealoRepository,
+  type ImportTreePayload,
   type SaveEntryInput,
   type SaveMediaInput,
   type UpdatePersonInput,
+  type UpdateUnionInput,
 } from '@/services/repository';
 import { planAddRelative } from '@/lib/graph/engine';
 import { createId } from '@/lib/utils';
@@ -903,6 +906,104 @@ export class LocalSandboxRepository implements GenealoRepository {
       reviewedByUid: reviewer.uid,
       resolvedAt: now,
     };
+    writeDb(db);
+  }
+
+  async resetSandboxDemo(): Promise<void> {
+    const seed = buildSeedDatabase();
+    writeDb(seed);
+  }
+
+  async updateTreeSettings(
+    treeId: string,
+    actor: UserIdentity,
+    patch: { name?: string; planTier?: 'free' | 'plus' }
+  ): Promise<Tree> {
+    const db = readDb();
+    const snap = db.trees[treeId];
+    if (!snap) throw new Error('Drzewo nie istnieje.');
+    if (snap.tree.ownerUid !== actor.uid) {
+      throw new Error('Tylko właściciel drzewa może zmienić ustawienia.');
+    }
+    snap.tree = {
+      ...snap.tree,
+      name: patch.name?.trim() || snap.tree.name,
+      planTier: patch.planTier ?? snap.tree.planTier,
+      updatedAt: new Date().toISOString(),
+    };
+    writeDb(db);
+    return snap.tree;
+  }
+
+  async importTreeArchive(actor: UserIdentity, payload: ImportTreePayload): Promise<Tree> {
+    const db = readDb();
+    const snap = buildImportedTreeSnapshot(actor, payload);
+    db.trees[snap.tree.id] = snap;
+    writeDb(db);
+    return snap.tree;
+  }
+
+  async deletePerson(treeId: string, actor: UserIdentity, personId: string): Promise<void> {
+    const db = readDb();
+    const snap = db.trees[treeId];
+    if (!snap) throw new Error('Drzewo nie istnieje.');
+    const person = snap.persons.find((p) => p.id === personId);
+    if (!person) throw new Error('Nie znaleziono osoby.');
+    if (person.guardianUid !== actor.uid && snap.tree.ownerUid !== actor.uid) {
+      throw new Error('Brak uprawnień do usunięcia tej karty.');
+    }
+    if (person.claimedByUid && person.claimedByUid !== actor.uid) {
+      throw new Error('Nie można usunąć profilu przejętego przez innego członka rodziny.');
+    }
+    if (snap.persons.length <= 1) {
+      throw new Error('Nie można usunąć ostatniej osoby w drzewie.');
+    }
+
+    snap.persons = snap.persons.filter((p) => p.id !== personId);
+    snap.unionChildren = snap.unionChildren.filter((uc) => uc.childId !== personId);
+
+    const nextUnions: Union[] = [];
+    for (const u of snap.unions) {
+      if (!u.partnerIds.includes(personId)) {
+        nextUnions.push(u);
+        continue;
+      }
+      const remaining = u.partnerIds.filter((pid) => pid !== personId);
+      const hasChildren = snap.unionChildren.some((uc) => uc.unionId === u.id);
+      if (remaining.length > 0 && (remaining.length === 2 || hasChildren)) {
+        nextUnions.push({
+          ...u,
+          partnerIds: remaining,
+          type: remaining.length === 1 ? 'single_parent' : u.type,
+        });
+      } else {
+        snap.unionChildren = snap.unionChildren.filter((uc) => uc.unionId !== u.id);
+      }
+    }
+    snap.unions = nextUnions;
+    snap.entries = snap.entries.filter((e) => e.personId !== personId);
+    snap.media = snap.media.filter((m) => m.personId !== personId);
+    snap.proposals = snap.proposals.filter((pr) => pr.personId !== personId);
+    snap.tree.updatedAt = new Date().toISOString();
+    writeDb(db);
+  }
+
+  async updateUnion(treeId: string, actor: UserIdentity, input: UpdateUnionInput): Promise<void> {
+    const db = readDb();
+    const snap = db.trees[treeId];
+    if (!snap) throw new Error('Drzewo nie istnieje.');
+    if (!snap.members.some((m) => m.uid === actor.uid)) {
+      throw new Error('Brak dostępu do drzewa.');
+    }
+    const idx = snap.unions.findIndex((u) => u.id === input.unionId);
+    if (idx < 0) throw new Error('Związek nie istnieje.');
+    snap.unions[idx] = {
+      ...snap.unions[idx],
+      type: input.type,
+      startYear: input.startYear,
+      endYear: input.endYear,
+    };
+    snap.tree.updatedAt = new Date().toISOString();
     writeDb(db);
   }
 

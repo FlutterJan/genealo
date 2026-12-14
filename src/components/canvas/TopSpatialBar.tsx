@@ -5,11 +5,13 @@ import {
   Bell,
   Cake,
   ChevronDown,
+  Clock,
   Compass,
   GitBranch,
   Layers,
   PlusCircle,
   Search,
+  Settings2,
   Sparkles,
   UserCheck,
   Users,
@@ -36,6 +38,8 @@ interface TopSpatialBarProps {
   onJumpToPerson: (personId: string) => void;
   onOpenKinship: () => void;
   onOpenStats: () => void;
+  onOpenTimeline: () => void;
+  onOpenSettings: () => void;
   onOpenProposals: () => void;
   onOpenAnniversaries: () => void;
   onSwitchSandboxPersona?: (uid: string) => void;
@@ -58,6 +62,8 @@ export function TopSpatialBar({
   onJumpToPerson,
   onOpenKinship,
   onOpenStats,
+  onOpenTimeline,
+  onOpenSettings,
   onOpenProposals,
   onOpenAnniversaries,
   onSwitchSandboxPersona,
@@ -190,6 +196,25 @@ export function TopSpatialBar({
           >
             <Users className="h-3.5 w-3.5 text-[#57544C]" />
             Ród
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenTimeline}
+            title="Kronika i oś czasu"
+            className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[#1F1E1B]/10 bg-[#FAF6EA]/80 px-2.5 text-xs font-medium text-[#1F1E1B] hover:bg-[#1F1E1B]/8 lg:inline-flex"
+          >
+            <Clock className="h-3.5 w-3.5 text-[#57544C]" />
+            Kronika
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="Ustawienia, kopia zapasowa i eksport"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[#1F1E1B]/10 bg-[#FAF6EA]/80 text-[#57544C] hover:text-[#1F1E1B]"
+          >
+            <Settings2 className="h-4 w-4" />
           </button>
 
           <button

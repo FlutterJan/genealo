@@ -10,6 +10,7 @@ import {
   Edit3,
   Film,
   Globe2,
+  Heart,
   History,
   ImagePlus,
   Lock,
@@ -34,6 +35,7 @@ import type {
   SaveEntryInput,
   SaveMediaInput,
   UpdatePersonInput,
+  UpdateUnionInput,
 } from '@/services/repository';
 import type {
   ChangeProposal,
@@ -47,6 +49,7 @@ import type {
   TreeMember,
   Union,
   UnionChild,
+  UnionType,
   UserIdentity,
   Visibility,
 } from '@/types/domain';
@@ -69,7 +72,14 @@ interface PersonSpatialSheetProps {
   onClose: () => void;
   onOpenAddRelative: (personId: string) => void;
   onUpdatePerson: (input: UpdatePersonInput) => Promise<void>;
+  onDeletePerson: (personId: string) => Promise<void>;
+  onUpdateUnion: (input: UpdateUnionInput) => Promise<void>;
   onAddEntry: (input: SaveEntryInput) => Promise<void>;
+  onUpdateEntry: (
+    entryId: string,
+    patch: Partial<Pick<PersonEntry, 'label' | 'content' | 'eventDate' | 'visibility' | 'allowedUids'>>,
+    summary?: string
+  ) => Promise<void>;
   onDeleteEntry: (entryId: string) => Promise<void>;
   onUploadMedia: (input: SaveMediaInput) => Promise<void>;
   onDeleteMedia: (mediaId: string) => Promise<void>;
@@ -130,7 +140,10 @@ export function PersonSpatialSheet({
   onClose,
   onOpenAddRelative,
   onUpdatePerson,
+  onDeletePerson,
+  onUpdateUnion,
   onAddEntry,
+  onUpdateEntry,
   onDeleteEntry,
   onUploadMedia,
   onDeleteMedia,
@@ -172,10 +185,25 @@ export function PersonSpatialSheet({
   const [mediaStatus, setMediaStatus] = useState<string | null>(null);
   const [lightboxMedia, setLightboxMedia] = useState<MediaItem | null>(null);
 
-  // Invite
+  // Invite & Delete confirm
   const [createdInvite, setCreatedInvite] = useState<ClaimInvite | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [confirmDeletePerson, setConfirmDeletePerson] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // Inline Entry Edit
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [editEntryLabel, setEditEntryLabel] = useState('');
+  const [editEntryContent, setEditEntryContent] = useState('');
+  const [editEntryDate, setEditEntryDate] = useState('');
+  const [editEntryVisibility, setEditEntryVisibility] = useState<Visibility>('tree');
+  const [editEntryAllowedUids, setEditEntryAllowedUids] = useState<string[]>([]);
+
+  // Inline Union Edit
+  const [editingUnionId, setEditingUnionId] = useState<string | null>(null);
+  const [editUnionType, setEditUnionType] = useState<UnionType>('marriage');
+  const [editUnionStart, setEditUnionStart] = useState('');
+  const [editUnionEnd, setEditUnionEnd] = useState('');
 
   const defaultCloseUids = useMemo(() => {
     if (!person) return [];
@@ -214,6 +242,67 @@ export function PersonSpatialSheet({
   const isGuardianOrOwner = Boolean(
     person && (person.guardianUid === currentUser.uid || tree.ownerUid === currentUser.uid)
   );
+
+  const personById = useMemo(
+    () => new Map(persons.map((p) => [p.id, p])),
+    [persons]
+  );
+
+  const personUnions = useMemo(
+    () => (person ? unions.filter((u) => u.partnerIds.includes(person.id)) : []),
+    [unions, person]
+  );
+
+  const startEditEntry = (entry: PersonEntry) => {
+    setEditingEntryId(entry.id);
+    setEditEntryLabel(entry.label);
+    setEditEntryContent(entry.content);
+    setEditEntryDate(entry.eventDate ?? '');
+    setEditEntryVisibility(entry.visibility);
+    setEditEntryAllowedUids(entry.allowedUids);
+  };
+
+  const handleSaveEditedEntry = async (e: React.FormEvent, entry: PersonEntry) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await onUpdateEntry(
+        entry.id,
+        {
+          label: editEntryLabel.trim() || entry.label,
+          content: editEntryContent.trim() || entry.content,
+          eventDate: editEntryDate || undefined,
+          visibility: editEntryVisibility,
+          allowedUids:
+            editEntryVisibility === 'close'
+              ? editEntryAllowedUids.length > 0
+                ? editEntryAllowedUids
+                : defaultCloseUids
+              : [],
+        },
+        `Korekta wpisu „${editEntryLabel.trim() || entry.label}”`
+      );
+      setEditingEntryId(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveEditedUnion = async (e: React.FormEvent, unionId: string) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await onUpdateUnion({
+        unionId,
+        type: editUnionType,
+        startYear: editUnionStart ? Number(editUnionStart) : undefined,
+        endYear: editUnionType === 'divorced' && editUnionEnd ? Number(editUnionEnd) : undefined,
+      });
+      setEditingUnionId(null);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const openSkeletonEditor = () => {
     if (!person) return;
@@ -682,47 +771,230 @@ export function PersonSpatialSheet({
                     practicalEntries.map((entry) => {
                       const canDelete =
                         entry.authorUid === currentUser.uid || isGuardianOrOwner;
+                      const isEditingThis = editingEntryId === entry.id;
                       return (
                         <div
                           key={entry.id}
                           className="rounded-2xl border border-[#1F1E1B]/10 bg-[#FAF6EA]/90 p-3.5 shadow-xs"
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <span className="text-[11px] font-semibold uppercase tracking-wide text-[#8A867B]">
-                                {entry.label}
-                              </span>
-                              {entry.category === 'phone' ? (
-                                <a
-                                  href={`tel:${entry.content}`}
-                                  className="mt-0.5 block text-sm font-semibold text-[#1F1E1B] underline decoration-[#8A867B]/50 underline-offset-4"
-                                >
-                                  {entry.content}
-                                </a>
-                              ) : (
-                                <p className="mt-0.5 whitespace-pre-wrap text-sm font-medium text-[#1F1E1B]">
-                                  {entry.content}
-                                </p>
+                          {isEditingThis ? (
+                            <form
+                              onSubmit={(e) => handleSaveEditedEntry(e, entry)}
+                              className="space-y-2.5"
+                            >
+                              <input
+                                type="text"
+                                required
+                                value={editEntryLabel}
+                                onChange={(e) => setEditEntryLabel(e.target.value)}
+                                className="w-full rounded-xl border border-[#1F1E1B]/12 bg-[#F7F3E6] px-3 py-1.5 text-xs text-[#1F1E1B]"
+                              />
+                              <textarea
+                                rows={2}
+                                required
+                                value={editEntryContent}
+                                onChange={(e) => setEditEntryContent(e.target.value)}
+                                className="w-full rounded-xl border border-[#1F1E1B]/12 bg-[#F7F3E6] px-3 py-1.5 text-xs text-[#1F1E1B]"
+                              />
+                              {(entry.category === 'birth_date' || entry.category === 'anniversary') && (
+                                <input
+                                  type="date"
+                                  value={editEntryDate}
+                                  onChange={(e) => setEditEntryDate(e.target.value)}
+                                  className="w-full rounded-xl border border-[#1F1E1B]/12 bg-[#F7F3E6] px-3 py-1.5 text-xs text-[#1F1E1B]"
+                                />
                               )}
-                            </div>
-                            <VisibilityBadge v={entry.visibility} />
-                          </div>
-                          <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#8A867B]">
-                            <span>Dodał(a): {entry.authorName}</span>
-                            {canDelete && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteEntry(entry.id)}
-                                className="cursor-pointer text-[#8A867B] hover:text-[#1F1E1B]"
-                                title="Usuń wpis"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
+                              <VisibilitySelector
+                                visibility={editEntryVisibility}
+                                allowedUids={
+                                  editEntryAllowedUids.length > 0
+                                    ? editEntryAllowedUids
+                                    : defaultCloseUids
+                                }
+                                members={members}
+                                currentUserUid={currentUser.uid}
+                                onChange={(v, uids) => {
+                                  setEditEntryVisibility(v);
+                                  setEditEntryAllowedUids(uids);
+                                }}
+                              />
+                              <div className="flex justify-end gap-2">
+                                <SpatialButton
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setEditingEntryId(null)}
+                                >
+                                  Anuluj
+                                </SpatialButton>
+                                <SpatialButton type="submit" variant="primary" size="sm" disabled={busy}>
+                                  {canDelete ? 'Zapisz' : 'Zaproponuj zmianę'}
+                                </SpatialButton>
+                              </div>
+                            </form>
+                          ) : (
+                            <>
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[#8A867B]">
+                                    {entry.label}
+                                  </span>
+                                  {entry.category === 'phone' ? (
+                                    <a
+                                      href={`tel:${entry.content}`}
+                                      className="mt-0.5 block text-sm font-semibold text-[#1F1E1B] underline decoration-[#8A867B]/50 underline-offset-4"
+                                    >
+                                      {entry.content}
+                                    </a>
+                                  ) : (
+                                    <p className="mt-0.5 whitespace-pre-wrap text-sm font-medium text-[#1F1E1B]">
+                                      {entry.content}
+                                    </p>
+                                  )}
+                                </div>
+                                <VisibilityBadge v={entry.visibility} />
+                              </div>
+                              <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#8A867B]">
+                                <span>Dodał(a): {entry.authorName}</span>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditEntry(entry)}
+                                    className="cursor-pointer text-[#8A867B] hover:text-[#1F1E1B]"
+                                    title={canDelete ? 'Edytuj wpis' : 'Zaproponuj poprawkę'}
+                                  >
+                                    <Edit3 className="h-3.5 w-3.5" />
+                                  </button>
+                                  {canDelete && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onDeleteEntry(entry.id)}
+                                      className="cursor-pointer text-[#8A867B] hover:text-[#1F1E1B]"
+                                      title="Usuń wpis"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </>
+                          )}
                         </div>
                       );
                     })
+                  )}
+
+                  {/* Unions management */}
+                  {personUnions.length > 0 && (
+                    <div className="pt-2">
+                      <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#57544C]">
+                        <Heart className="h-3.5 w-3.5" /> Związki i relacje
+                      </h3>
+                      <div className="space-y-2">
+                        {personUnions.map((u) => {
+                          const partner = u.partnerIds
+                            .filter((pid) => pid !== person.id)
+                            .map((pid) => personById.get(pid))
+                            .find(Boolean);
+                          const isEditingUnion = editingUnionId === u.id;
+                          return (
+                            <div
+                              key={u.id}
+                              className="rounded-2xl border border-[#1F1E1B]/10 bg-[#EFE9D6]/55 p-3 text-xs"
+                            >
+                              {isEditingUnion ? (
+                                <form
+                                  onSubmit={(e) => handleSaveEditedUnion(e, u.id)}
+                                  className="space-y-2"
+                                >
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {(
+                                      [
+                                        ['marriage', 'Małżeństwo'],
+                                        ['partnership', 'Partnerstwo'],
+                                        ['divorced', 'Rozwód'],
+                                        ['single_parent', 'Samodzielny rodzic'],
+                                      ] as const
+                                    ).map(([ut, lbl]) => (
+                                      <SpatialPill
+                                        key={ut}
+                                        active={editUnionType === ut}
+                                        onClick={() => setEditUnionType(ut)}
+                                        className="!min-h-[26px] !px-2 !text-[10px]"
+                                      >
+                                        {lbl}
+                                      </SpatialPill>
+                                    ))}
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="number"
+                                      placeholder="Rok od"
+                                      value={editUnionStart}
+                                      onChange={(e) => setEditUnionStart(e.target.value)}
+                                      className="w-24 rounded-xl border border-[#1F1E1B]/12 bg-[#FAF6EA] px-2.5 py-1.5 text-xs text-[#1F1E1B]"
+                                    />
+                                    {editUnionType === 'divorced' && (
+                                      <input
+                                        type="number"
+                                        placeholder="Rok do"
+                                        value={editUnionEnd}
+                                        onChange={(e) => setEditUnionEnd(e.target.value)}
+                                        className="w-24 rounded-xl border border-[#1F1E1B]/12 bg-[#FAF6EA] px-2.5 py-1.5 text-xs text-[#1F1E1B]"
+                                      />
+                                    )}
+                                    <div className="ml-auto flex gap-1.5">
+                                      <SpatialButton
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => setEditingUnionId(null)}
+                                      >
+                                        Anuluj
+                                      </SpatialButton>
+                                      <SpatialButton type="submit" variant="primary" size="sm" disabled={busy}>
+                                        Zapisz
+                                      </SpatialButton>
+                                    </div>
+                                  </div>
+                                </form>
+                              ) : (
+                                <div className="flex items-center justify-between gap-2">
+                                  <div>
+                                    <span className="font-semibold text-[#1F1E1B]">
+                                      {partner
+                                        ? `${partner.firstName} ${partner.lastName}`
+                                        : 'Samodzielny rodzic'}
+                                    </span>
+                                    <span className="ml-2 text-[11px] text-[#57544C]">
+                                      {u.type === 'divorced'
+                                        ? 'Rozwód'
+                                        : u.type === 'partnership'
+                                          ? 'Partnerstwo'
+                                          : u.type === 'single_parent'
+                                            ? 'Rodzicielstwo'
+                                            : 'Małżeństwo'}
+                                      {u.startYear ? ` (${u.startYear}${u.endYear ? `–${u.endYear}` : ''})` : ''}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingUnionId(u.id);
+                                      setEditUnionType(u.type);
+                                      setEditUnionStart(u.startYear ? String(u.startYear) : '');
+                                      setEditUnionEnd(u.endYear ? String(u.endYear) : '');
+                                    }}
+                                    className="cursor-pointer text-[#57544C] hover:text-[#1F1E1B]"
+                                    title="Edytuj związek"
+                                  >
+                                    <Edit3 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
@@ -769,34 +1041,99 @@ export function PersonSpatialSheet({
                   </form>
 
                   <div className="space-y-3">
-                    {memoryEntries.map((mem) => (
-                      <article
-                        key={mem.id}
-                        className="rounded-2xl border border-[#1F1E1B]/10 bg-[#FAF6EA]/95 p-4 shadow-xs"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-sm font-semibold text-[#1F1E1B]">{mem.label}</h3>
-                          <VisibilityBadge v={mem.visibility} />
-                        </div>
-                        <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-[#57544C]">
-                          {mem.content}
-                        </p>
-                        <div className="mt-3 flex items-center justify-between text-[11px] text-[#8A867B]">
-                          <span>
-                            Autor: <strong className="font-medium text-[#57544C]">{mem.authorName}</strong>
-                          </span>
-                          {(mem.authorUid === currentUser.uid || isGuardianOrOwner) && (
-                            <button
-                              type="button"
-                              onClick={() => onDeleteEntry(mem.id)}
-                              className="cursor-pointer hover:text-[#1F1E1B]"
+                    {memoryEntries.map((mem) => {
+                      const canModify =
+                        mem.authorUid === currentUser.uid || isGuardianOrOwner;
+                      const isEditingMem = editingEntryId === mem.id;
+                      return (
+                        <article
+                          key={mem.id}
+                          className="rounded-2xl border border-[#1F1E1B]/10 bg-[#FAF6EA]/95 p-4 shadow-xs"
+                        >
+                          {isEditingMem ? (
+                            <form
+                              onSubmit={(e) => handleSaveEditedEntry(e, mem)}
+                              className="space-y-2.5"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                              <input
+                                type="text"
+                                required
+                                value={editEntryLabel}
+                                onChange={(e) => setEditEntryLabel(e.target.value)}
+                                className="w-full rounded-xl border border-[#1F1E1B]/12 bg-[#F7F3E6] px-3 py-1.5 text-xs text-[#1F1E1B]"
+                              />
+                              <textarea
+                                rows={3}
+                                required
+                                value={editEntryContent}
+                                onChange={(e) => setEditEntryContent(e.target.value)}
+                                className="w-full rounded-xl border border-[#1F1E1B]/12 bg-[#F7F3E6] px-3 py-1.5 text-xs text-[#1F1E1B]"
+                              />
+                              <VisibilitySelector
+                                visibility={editEntryVisibility}
+                                allowedUids={
+                                  editEntryAllowedUids.length > 0
+                                    ? editEntryAllowedUids
+                                    : defaultCloseUids
+                                }
+                                members={members}
+                                currentUserUid={currentUser.uid}
+                                onChange={(v, uids) => {
+                                  setEditEntryVisibility(v);
+                                  setEditEntryAllowedUids(uids);
+                                }}
+                              />
+                              <div className="flex justify-end gap-2">
+                                <SpatialButton
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setEditingEntryId(null)}
+                                >
+                                  Anuluj
+                                </SpatialButton>
+                                <SpatialButton type="submit" variant="primary" size="sm" disabled={busy}>
+                                  {canModify ? 'Zapisz' : 'Zaproponuj zmianę'}
+                                </SpatialButton>
+                              </div>
+                            </form>
+                          ) : (
+                            <>
+                              <div className="flex items-start justify-between gap-2">
+                                <h3 className="text-sm font-semibold text-[#1F1E1B]">{mem.label}</h3>
+                                <VisibilityBadge v={mem.visibility} />
+                              </div>
+                              <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-[#57544C]">
+                                {mem.content}
+                              </p>
+                              <div className="mt-3 flex items-center justify-between text-[11px] text-[#8A867B]">
+                                <span>
+                                  Autor: <strong className="font-medium text-[#57544C]">{mem.authorName}</strong>
+                                </span>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditEntry(mem)}
+                                    className="cursor-pointer hover:text-[#1F1E1B]"
+                                    title={canModify ? 'Edytuj wspomnienie' : 'Zaproponuj poprawkę'}
+                                  >
+                                    <Edit3 className="h-3.5 w-3.5" />
+                                  </button>
+                                  {canModify && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onDeleteEntry(mem.id)}
+                                      className="cursor-pointer hover:text-[#1F1E1B]"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </>
                           )}
-                        </div>
-                      </article>
-                    ))}
+                        </article>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1063,6 +1400,54 @@ export function PersonSpatialSheet({
                       )}
                     </div>
                   )}
+
+                  {isGuardianOrOwner &&
+                    persons.length > 1 &&
+                    (!person.claimedByUid || person.claimedByUid === currentUser.uid) && (
+                      <div className="rounded-2xl border border-[#1F1E1B]/12 bg-[#FAF6EA] p-4">
+                        <p className="text-xs font-semibold text-[#1F1E1B]">Usuwanie karty</p>
+                        <p className="mt-1 text-[11px] text-[#57544C]">
+                          Usunięcie karty odłączy powiązane wpisy i skoryguje związki tej osoby w drzewie.
+                        </p>
+                        {!confirmDeletePerson ? (
+                          <SpatialButton
+                            variant="ghost"
+                            size="sm"
+                            className="mt-3"
+                            onClick={() => setConfirmDeletePerson(true)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Usuń osobę z drzewa
+                          </SpatialButton>
+                        ) : (
+                          <div className="mt-3 flex items-center gap-2">
+                            <SpatialButton
+                              variant="danger"
+                              size="sm"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                try {
+                                  await onDeletePerson(person.id);
+                                  setConfirmDeletePerson(false);
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                            >
+                              Potwierdź usunięcie
+                            </SpatialButton>
+                            <SpatialButton
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setConfirmDeletePerson(false)}
+                            >
+                              Anuluj
+                            </SpatialButton>
+                          </div>
+                        )}
+                      </div>
+                    )}
                 </div>
               )}
             </div>

@@ -41,3 +41,8 @@ Wszystkie dane drzewa mieszkają w subkolekcjach pod `trees/{treeId}`:
 - **Tło płótna:** ciepły kremowo-żółtawy (`#F7F3E6` / `#EFE9D6`).
 - **Typografia:** wyłącznie ciepłe szarości (`#1F1E1B` AAA, `#57544C`, `#8A867B`).
 - **Głębia 3D:** scena `perspective: 1400px`, karty ze sprężystym pochyleniem `±4°` i blikiem krawędziowym, przejście Z-axis (cofnięcie tła przy wysunięciu szuflady profilu).
+
+## 7. Zapytania Chmurowe i Przenośność Danych (Fazy 6–8)
+- **Zapytania Firestore `entries`/`media`:** 4 równoległe zapytania zgodne ze statyczną analizą reguł (`visibility == 'tree'`, `authorUid == uid`, `guardianUid == uid`, `visibility == 'close' && allowedUids array-contains uid`), plus reguła `collectionGroup` dla `members` i bezpośredni odczyt `invites/{code}`.
+- **Przenośność między laptopami i programami:** archiwum `.genealo.json` (`genealo-archive-v1` w `src/lib/portability/json-archive.ts`), czysty eksporter/parser GEDCOM 5.5.1 (`src/lib/graph/gedcom.ts`) oraz widok druku/PDF (`PrintChronicleModal`).
+

@@ -10,19 +10,24 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
+  type Firestore,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { getFirebaseBundle } from '@/lib/firebase/client';
 import { planAddRelative } from '@/lib/graph/engine';
 import { createId } from '@/lib/utils';
 import {
+  buildImportedTreeSnapshot,
   canViewerReadScopedItem,
   type AddRelativeInput,
   type CreateTreeInput,
   type GenealoRepository,
+  type ImportTreePayload,
   type SaveEntryInput,
   type SaveMediaInput,
   type UpdatePersonInput,
+  type UpdateUnionInput,
 } from '@/services/repository';
 import type {
   ChangeProposal,
@@ -57,6 +62,47 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
     if (v !== undefined) out[k] = v;
   }
   return out as T;
+}
+
+/**
+ * Executes 4 rules-compliant scoped queries in parallel for privacy-gated collections (`entries`, `media`)
+ * so Cloud Firestore never throws PERMISSION_DENIED on unreadable documents owned by other members.
+ */
+async function fetchReadableScopedDocs<
+  T extends {
+    id: string;
+    visibility: 'tree' | 'close' | 'private';
+    allowedUids: string[];
+    authorUid: string;
+    guardianUid: string;
+  },
+>(db: Firestore, path: string, viewerUid: string): Promise<T[]> {
+  const colRef = collection(db, path);
+  const [treeS, authorS, guardianS, closeS] = await Promise.all([
+    getDocs(query(colRef, where('visibility', '==', 'tree'))),
+    getDocs(query(colRef, where('authorUid', '==', viewerUid))),
+    getDocs(query(colRef, where('guardianUid', '==', viewerUid))),
+    getDocs(
+      query(
+        colRef,
+        where('visibility', '==', 'close'),
+        where('allowedUids', 'array-contains', viewerUid)
+      )
+    ),
+  ]);
+
+  const merged = new Map<string, T>();
+  for (const snap of [treeS, authorS, guardianS, closeS]) {
+    for (const d of snap.docs) {
+      if (!merged.has(d.id)) {
+        const item = { id: d.id, ...(d.data() as Omit<T, 'id'>) } as T;
+        if (canViewerReadScopedItem(viewerUid, item)) {
+          merged.set(d.id, item);
+        }
+      }
+    }
+  }
+  return Array.from(merged.values());
 }
 
 export class FirebaseGenealoRepository implements GenealoRepository {
@@ -103,25 +149,17 @@ export class FirebaseGenealoRepository implements GenealoRepository {
     if (!treeSnap.exists()) throw new Error('Nie znaleziono drzewa.');
     const tree = { id: treeSnap.id, ...(treeSnap.data() as Omit<Tree, 'id'>) };
 
-    const [membersS, invitesS, personsS, unionsS, childrenS, entriesS, mediaS, proposalsS] =
+    const [membersS, invitesS, personsS, unionsS, childrenS, entries, media, proposalsS] =
       await Promise.all([
         getDocs(collection(db, `trees/${treeId}/members`)),
         getDocs(collection(db, `trees/${treeId}/invites`)),
         getDocs(collection(db, `trees/${treeId}/persons`)),
         getDocs(collection(db, `trees/${treeId}/unions`)),
         getDocs(collection(db, `trees/${treeId}/unionChildren`)),
-        getDocs(collection(db, `trees/${treeId}/entries`)),
-        getDocs(collection(db, `trees/${treeId}/media`)),
+        fetchReadableScopedDocs<PersonEntry>(db, `trees/${treeId}/entries`, viewerUid),
+        fetchReadableScopedDocs<MediaItem>(db, `trees/${treeId}/media`, viewerUid),
         getDocs(collection(db, `trees/${treeId}/proposals`)),
       ]);
-
-    const entries = entriesS.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<PersonEntry, 'id'>) }))
-      .filter((e) => canViewerReadScopedItem(viewerUid, e));
-
-    const media = mediaS.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<MediaItem, 'id'>) }))
-      .filter((m) => canViewerReadScopedItem(viewerUid, m));
 
     return {
       tree,
@@ -458,23 +496,135 @@ export class FirebaseGenealoRepository implements GenealoRepository {
     });
   }
 
+  async updateTreeSettings(
+    treeId: string,
+    _actor: UserIdentity,
+    patch: { name?: string; planTier?: 'free' | 'plus' }
+  ): Promise<Tree> {
+    const { db } = requireFirebase();
+    const now = new Date().toISOString();
+    const treeRef = doc(db, 'trees', treeId);
+    await updateDoc(treeRef, stripUndefined({ ...patch, updatedAt: now }));
+    const updated = await getDoc(treeRef);
+    return { id: updated.id, ...(updated.data() as Omit<Tree, 'id'>) };
+  }
+
+  async importTreeArchive(actor: UserIdentity, payload: ImportTreePayload): Promise<Tree> {
+    const { db } = requireFirebase();
+    const snap = buildImportedTreeSnapshot(actor, payload);
+    const treeId = snap.tree.id;
+
+    await setDoc(doc(db, 'trees', treeId), stripUndefined({ ...snap.tree }));
+    await setDoc(doc(db, `trees/${treeId}/members/${actor.uid}`), stripUndefined({ ...snap.members[0] }));
+
+    const ops: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [
+      ...snap.persons.map((p) => ({
+        ref: doc(db, `trees/${treeId}/persons/${p.id}`),
+        data: stripUndefined({ ...p }),
+      })),
+      ...snap.unions.map((u) => ({
+        ref: doc(db, `trees/${treeId}/unions/${u.id}`),
+        data: stripUndefined({ ...u }),
+      })),
+      ...snap.unionChildren.map((uc) => ({
+        ref: doc(db, `trees/${treeId}/unionChildren/${uc.id}`),
+        data: stripUndefined({ ...uc }),
+      })),
+      ...snap.entries.map((e) => ({
+        ref: doc(db, `trees/${treeId}/entries/${e.id}`),
+        data: stripUndefined({ ...e }),
+      })),
+    ];
+
+    for (let i = 0; i < ops.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const op of ops.slice(i, i + 400)) {
+        batch.set(op.ref, op.data);
+      }
+      await batch.commit();
+    }
+    return snap.tree;
+  }
+
+  async deletePerson(treeId: string, actor: UserIdentity, personId: string): Promise<void> {
+    const { db } = requireFirebase();
+    const snap = await this.getTreeSnapshot(treeId, actor.uid);
+    const person = snap.persons.find((p) => p.id === personId);
+    if (!person) throw new Error('Nie znaleziono osoby.');
+    if (person.guardianUid !== actor.uid && snap.tree.ownerUid !== actor.uid) {
+      throw new Error('Brak uprawnień do usunięcia tej karty.');
+    }
+    if (person.claimedByUid && person.claimedByUid !== actor.uid) {
+      throw new Error('Nie można usunąć profilu przejętego przez innego członka rodziny.');
+    }
+    if (snap.persons.length <= 1) {
+      throw new Error('Nie można usunąć ostatniej osoby w drzewie.');
+    }
+
+    const batch = writeBatch(db);
+    batch.delete(doc(db, `trees/${treeId}/persons/${personId}`));
+
+    const deletedUnionIds = new Set<string>();
+    for (const u of snap.unions) {
+      if (!u.partnerIds.includes(personId)) continue;
+      const remaining = u.partnerIds.filter((pid) => pid !== personId);
+      const hasChildren = snap.unionChildren.some(
+        (uc) => uc.unionId === u.id && uc.childId !== personId
+      );
+      if (remaining.length > 0 && (remaining.length === 2 || hasChildren)) {
+        batch.update(doc(db, `trees/${treeId}/unions/${u.id}`), {
+          partnerIds: remaining,
+          type: remaining.length === 1 ? 'single_parent' : u.type,
+        });
+      } else {
+        deletedUnionIds.add(u.id);
+        batch.delete(doc(db, `trees/${treeId}/unions/${u.id}`));
+      }
+    }
+
+    for (const uc of snap.unionChildren) {
+      if (uc.childId === personId || deletedUnionIds.has(uc.unionId)) {
+        batch.delete(doc(db, `trees/${treeId}/unionChildren/${uc.id}`));
+      }
+    }
+
+    for (const e of snap.entries.filter((item) => item.personId === personId)) {
+      batch.delete(doc(db, `trees/${treeId}/entries/${e.id}`));
+    }
+    for (const m of snap.media.filter((item) => item.personId === personId)) {
+      batch.delete(doc(db, `trees/${treeId}/media/${m.id}`));
+    }
+    await batch.commit();
+  }
+
+  async updateUnion(treeId: string, _actor: UserIdentity, input: UpdateUnionInput): Promise<void> {
+    const { db } = requireFirebase();
+    await updateDoc(
+      doc(db, `trees/${treeId}/unions/${input.unionId}`),
+      stripUndefined({
+        type: input.type,
+        startYear: input.startYear ?? null,
+        endYear: input.endYear ?? null,
+      })
+    );
+  }
+
   async createClaimInvite(
     treeId: string,
     actor: UserIdentity,
     targetPersonId: string
   ): Promise<ClaimInvite> {
     const { db } = requireFirebase();
-    const id = createId('inv');
     const code = createId('').toUpperCase().slice(0, 8);
     const invite: ClaimInvite = {
-      id,
+      id: code,
       code,
       treeId,
       targetPersonId,
       createdByUid: actor.uid,
       expiresAt: new Date(Date.now() + 30 * 86400_000).toISOString(),
     };
-    await setDoc(doc(db, `trees/${treeId}/invites/${id}`), invite);
+    await setDoc(doc(db, `trees/${treeId}/invites/${code}`), invite);
     return invite;
   }
 
@@ -484,14 +634,20 @@ export class FirebaseGenealoRepository implements GenealoRepository {
     actor: UserIdentity
   ): Promise<{ personId: string }> {
     const { db } = requireFirebase();
-    const invitesS = await getDocs(
-      query(collection(db, `trees/${treeId}/invites`), where('code', '==', code.trim().toUpperCase()))
-    );
-    if (invitesS.empty) throw new Error('Kod zaproszenia jest nieprawidłowy.');
-    const inviteDoc = invitesS.docs[0];
-    const invite = inviteDoc.data() as ClaimInvite;
-    const now = new Date().toISOString();
+    const normalizedCode = code.trim().toUpperCase();
+    const inviteRef = doc(db, `trees/${treeId}/invites/${normalizedCode}`);
+    const inviteSnap = await getDoc(inviteRef);
+    if (!inviteSnap.exists()) throw new Error('Kod zaproszenia jest nieprawidłowy.');
 
+    const invite = inviteSnap.data() as ClaimInvite;
+    if (invite.claimedByUid && invite.claimedByUid !== actor.uid) {
+      throw new Error('To zaproszenie zostało już wykorzystane.');
+    }
+    if (invite.expiresAt && new Date(invite.expiresAt) < new Date()) {
+      throw new Error('To zaproszenie wygasło.');
+    }
+
+    const now = new Date().toISOString();
     await setDoc(doc(db, `trees/${treeId}/members/${actor.uid}`), {
       uid: actor.uid,
       displayName: actor.displayName,
@@ -505,7 +661,7 @@ export class FirebaseGenealoRepository implements GenealoRepository {
       guardianUid: actor.uid,
       updatedAt: now,
     });
-    await updateDoc(inviteDoc.ref, { claimedByUid: actor.uid });
+    await updateDoc(inviteRef, { claimedByUid: actor.uid });
     return { personId: invite.targetPersonId };
   }
 }

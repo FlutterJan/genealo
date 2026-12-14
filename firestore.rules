@@ -237,11 +237,12 @@ service cloud.firestore {
 
     function canReadPrivateResource(treeId) {
       return isTreeMember(treeId) && (
-        resource.data.visibility == 'tree' ||
-        request.auth.uid == resource.data.authorUid ||
-        request.auth.uid == resource.data.guardianUid ||
-        (resource.data.visibility == 'close' &&
-          resource.data.allowedUids is list &&
+        ('visibility' in resource.data && resource.data.visibility == 'tree') ||
+        ('authorUid' in resource.data && request.auth.uid == resource.data.authorUid) ||
+        ('guardianUid' in resource.data && request.auth.uid == resource.data.guardianUid) ||
+        ('visibility' in resource.data &&
+          'allowedUids' in resource.data &&
+          resource.data.visibility == 'close' &&
           request.auth.uid in resource.data.allowedUids)
       );
     }
@@ -653,6 +654,13 @@ service cloud.firestore {
             (resource.data.proposerUid == request.auth.uid && resource.data.status == 'pending')
           );
       }
+    }
+
+    // ===============================================================
+    // Collection Group Queries
+    // ===============================================================
+    match /{path=**}/members/{memberDocId} {
+      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
     }
 
     // ===============================================================

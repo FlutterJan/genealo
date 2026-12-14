@@ -8,8 +8,9 @@
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run tests/domain tests/graph",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-genealo \"npx vitest run tests/rules\"",
-    "emulators": "firebase emulators:start --project demo-genealo"
+    "test:rules": "firebase emulators:exec --only firestore --project demo-genealo \"npx vitest run tests/rules --fileParallelism=false\"",
+    "emulators": "firebase emulators:start --project demo-genealo",
+    "git:push": "powershell -ExecutionPolicy Bypass -File ./scripts/connect-git.ps1"
   },
   "dependencies": {
     "@xyflow/react": "^12.4.4",

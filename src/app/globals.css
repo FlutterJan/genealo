@@ -119,3 +119,35 @@ body {
 .react-flow__controls-button:hover {
   background: rgba(31, 30, 27, 0.06) !important;
 }
+
+@media print {
+  body {
+    background: #FFFFFF !important;
+    background-image: none !important;
+  }
+  .no-print,
+  header,
+  nav,
+  .react-flow {
+    display: none !important;
+  }
+  [role='dialog'] {
+    position: static !important;
+    inset: auto !important;
+    padding: 0 !important;
+  }
+  [role='dialog'] > div:first-child {
+    display: none !important;
+  }
+  [role='dialog'] > div:last-child {
+    max-height: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: transparent !important;
+  }
+  .print-chronicle-sheet {
+    border: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+  }
+}

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Compass, GitBranch, Layers, Users, X } from 'lucide-react';
+import { Clock, Compass, GitBranch, Layers, Users, X } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { getFirebaseBundle } from '@/lib/firebase/client';
 import { getRepository } from '@/services';
@@ -18,16 +18,21 @@ import { AddRelativeModal } from '@/components/canvas/AddRelativeModal';
 import { PersonSpatialSheet } from '@/components/profile/PersonSpatialSheet';
 import { ProposalsInboxModal } from '@/components/profile/ProposalsInboxModal';
 import { AnniversariesModal } from '@/components/profile/AnniversariesModal';
+import { TreeSettingsModal } from '@/components/profile/TreeSettingsModal';
+import { PrintChronicleModal } from '@/components/profile/PrintChronicleModal';
 import { KinshipExplorerModal } from '@/components/kinship/KinshipExplorerModal';
 import { FamilyStatsModal } from '@/components/kinship/FamilyStatsModal';
+import { FamilyTimelineModal } from '@/components/kinship/FamilyTimelineModal';
 import type {
   AddRelativeInput,
   CreateTreeInput,
+  ImportTreePayload,
   SaveEntryInput,
   SaveMediaInput,
   UpdatePersonInput,
+  UpdateUnionInput,
 } from '@/services/repository';
-import type { Tree, TreeSnapshot, UserIdentity } from '@/types/domain';
+import type { PersonEntry, PlanTier, Tree, TreeSnapshot, UserIdentity } from '@/types/domain';
 
 export function GenealoApp() {
   const repo = useMemo(() => getRepository(), []);
@@ -49,6 +54,9 @@ export function GenealoApp() {
   const [addRelativeAnchorId, setAddRelativeAnchorId] = useState<string | null>(null);
   const [kinshipModalOpen, setKinshipModalOpen] = useState(false);
   const [statsModalOpen, setStatsModalOpen] = useState(false);
+  const [timelineModalOpen, setTimelineModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [printModalOpen, setPrintModalOpen] = useState(false);
   const [proposalsModalOpen, setProposalsModalOpen] = useState(false);
   const [anniversariesModalOpen, setAnniversariesModalOpen] = useState(false);
 
@@ -215,6 +223,68 @@ export function GenealoApp() {
     showToast('Usunięto wpis.');
   };
 
+  const handleUpdateEntry = async (
+    entryId: string,
+    patch: Partial<Pick<PersonEntry, 'label' | 'content' | 'eventDate' | 'visibility' | 'allowedUids'>>,
+    summary?: string
+  ) => {
+    if (!user || !activeTreeId) return;
+    const res = await repo.updateEntryOrPropose(activeTreeId, user, entryId, patch, summary);
+    await refreshActiveTree();
+    showToast(
+      res.applied
+        ? 'Zaktualizowano wpis.'
+        : 'Wysłano propozycję korekty wpisu do opiekuna.'
+    );
+  };
+
+  const handleUpdateUnion = async (input: UpdateUnionInput) => {
+    if (!user || !activeTreeId) return;
+    await repo.updateUnion(activeTreeId, user, input);
+    await refreshActiveTree();
+    showToast('Zaktualizowano dane związku.');
+  };
+
+  const handleDeletePerson = async (personId: string) => {
+    if (!user || !activeTreeId) return;
+    await repo.deletePerson(activeTreeId, user, personId);
+    setSelectedPersonId(null);
+    await refreshActiveTree();
+    showToast('Usunięto kartę osoby z drzewa.');
+  };
+
+  const handleUpdateTreeSettings = async (patch: { name?: string; planTier?: PlanTier }) => {
+    if (!user || !activeTreeId) return;
+    await repo.updateTreeSettings(activeTreeId, user, patch);
+    const list = await repo.listTrees(user.uid);
+    setTrees(list);
+    await refreshActiveTree();
+  };
+
+  const handleImportTree = async (payload: ImportTreePayload): Promise<Tree> => {
+    if (!user) throw new Error('Wymagane logowanie.');
+    const imported = await repo.importTreeArchive(user, payload);
+    const list = await repo.listTrees(user.uid);
+    setTrees(list);
+    setActiveTreeId(imported.id);
+    setSelectedPersonId(null);
+    await loadSnapshot(imported.id, user.uid);
+    showToast(`Zaimportowano drzewo „${imported.name}”`);
+    return imported;
+  };
+
+  const handleResetSandbox = async () => {
+    if (!user || !repo.resetSandboxDemo) return;
+    await repo.resetSandboxDemo();
+    const list = await repo.listTrees(user.uid);
+    setTrees(list);
+    const nextId = list[0]?.id ?? '';
+    setActiveTreeId(nextId);
+    setSelectedPersonId(null);
+    if (nextId) await loadSnapshot(nextId, user.uid);
+    showToast('Przywrócono fabryczne drzewo demo.');
+  };
+
   const handleUploadMedia = async (input: SaveMediaInput) => {
     if (!user || !activeTreeId) return;
     await repo.uploadMedia(activeTreeId, user, input);
@@ -296,6 +366,9 @@ export function GenealoApp() {
       addRelativeAnchorId ||
       kinshipModalOpen ||
       statsModalOpen ||
+      timelineModalOpen ||
+      settingsModalOpen ||
+      printModalOpen ||
       proposalsModalOpen ||
       anniversariesModalOpen
   );
@@ -381,6 +454,8 @@ export function GenealoApp() {
         }}
         onOpenKinship={() => setKinshipModalOpen(true)}
         onOpenStats={() => setStatsModalOpen(true)}
+        onOpenTimeline={() => setTimelineModalOpen(true)}
+        onOpenSettings={() => setSettingsModalOpen(true)}
         onOpenProposals={() => setProposalsModalOpen(true)}
         onOpenAnniversaries={() => setAnniversariesModalOpen(true)}
         onSwitchSandboxPersona={handleSwitchSandboxPersona}
@@ -455,6 +530,14 @@ export function GenealoApp() {
           <Users className="mb-0.5 h-4 w-4" />
           Statystyki
         </button>
+        <button
+          type="button"
+          onClick={() => setTimelineModalOpen(true)}
+          className="flex min-h-[42px] cursor-pointer flex-col items-center justify-center px-3 text-[10px] font-medium text-[#1F1E1B]"
+        >
+          <Clock className="mb-0.5 h-4 w-4" />
+          Kronika
+        </button>
       </nav>
 
       {/* Spatial Profile Sheet */}
@@ -474,7 +557,10 @@ export function GenealoApp() {
         onClose={() => setSelectedPersonId(null)}
         onOpenAddRelative={(id) => setAddRelativeAnchorId(id)}
         onUpdatePerson={handleUpdatePerson}
+        onDeletePerson={handleDeletePerson}
+        onUpdateUnion={handleUpdateUnion}
         onAddEntry={handleAddEntry}
+        onUpdateEntry={handleUpdateEntry}
         onDeleteEntry={handleDeleteEntry}
         onUploadMedia={handleUploadMedia}
         onDeleteMedia={handleDeleteMedia}
@@ -555,6 +641,40 @@ export function GenealoApp() {
           setCameraJumpId(pid);
           setSelectedPersonId(pid);
         }}
+      />
+
+      <FamilyTimelineModal
+        open={timelineModalOpen}
+        onClose={() => setTimelineModalOpen(false)}
+        persons={snapshot.persons}
+        unions={snapshot.unions}
+        entries={snapshot.entries}
+        onJumpToPerson={(pid) => {
+          setFocusPersonId(pid);
+          setCameraJumpId(pid);
+          setSelectedPersonId(pid);
+        }}
+      />
+
+      <TreeSettingsModal
+        open={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+        mode={repo.mode}
+        snapshot={snapshot}
+        currentUser={user}
+        onUpdateSettings={handleUpdateTreeSettings}
+        onImportTree={handleImportTree}
+        onOpenPrint={() => setPrintModalOpen(true)}
+        onResetSandbox={repo.resetSandboxDemo ? handleResetSandbox : undefined}
+      />
+
+      <PrintChronicleModal
+        open={printModalOpen}
+        onClose={() => setPrintModalOpen(false)}
+        tree={snapshot.tree}
+        persons={snapshot.persons}
+        unions={snapshot.unions}
+        entries={snapshot.entries}
       />
 
       {/* Toast */}
