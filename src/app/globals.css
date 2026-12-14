@@ -122,13 +122,13 @@ body {
 
 @media print {
   body {
-    background: #FFFFFF !important;
+    background: #FAF8F2 !important;
     background-image: none !important;
   }
   .no-print,
   header,
   nav,
-  .react-flow {
+  canvas {
     display: none !important;
   }
   [role='dialog'] {

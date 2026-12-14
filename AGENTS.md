@@ -2,36 +2,29 @@
 
 ## Stack Technologiczny
 - **Framework:** Next.js 15 (App Router), React 19, TypeScript (`strict: true`).
-- **Styling & 3D Motion:** Tailwind CSS v4, Framer Motion, CSS 3D (`perspective: 1400px`, `preserve-3d`).
-- **Płótno drzewa:** `@xyflow/react` v12 (`onlyRenderVisibleElements`) + `elkjs/lib/elk.bundled.js`.
+- **Scena 3D & Kamera Drona:** Three.js (`three`), `@react-three/fiber` v9, `@react-three/drei` v10 + Tailwind CSS v4 + Framer Motion.
 - **Walidacja:** Zod v3.
 - **Backend i testy:** Firebase v11 (Auth, Cloud Firestore, Storage, Security Rules) + Emulator Suite (`demo-genealo`) + Vitest + `@firebase/rules-unit-testing`. Tryb **Local Sandbox** działa bez konfiguracji chmury.
 
 ## Mapa Katalogów
-- `src/app/` — Next.js App Router (`layout.tsx`, `page.tsx`, `/invite/[treeId]/[code]`, `manifest.ts`, `icon.tsx`).
-- `src/components/spatial/` — Prymitywy 3D Apple Spatial (`SpatialCard3D`, `ZDepthStage`, `SpatialButton`, `SpatialPill`, `SpatialModal`).
-- `src/components/canvas/` — Płótno drzewa (`FamilyTreeCanvas`, `PersonNode3D`, `UnionNode3D`, `SpatialEdge`, `AddRelativeModal`, `TopSpatialBar`).
-- `src/components/profile/` — Szuflada Z-axis osoby, dane praktyczne, widoczność, wspomnienia, galeria, propozycje zmian.
-- `src/components/kinship/` — Kalkulator pokrewieństwa 3D i statystyki rodu.
-- `src/lib/graph/` — Czysty silnik grafu (`engine.ts`, `layout.ts`, `kinship.ts`) — zero importów React/Firebase.
-- `src/lib/firebase/` — Inicjalizacja Firebase SDK i trybu emulator/sandbox.
-- `src/lib/media/` — Kompresja WebP w przeglądarce i walidacja wideo (`free` vs `plus`).
-- `src/lib/validation/` — Schematy Zod.
-- `src/services/` — Interfejs `GenealoRepository`, `FirebaseGenealoRepository`, `LocalSandboxRepository`.
-- `src/types/` — Typy domenowe (`domain.ts`).
-- `tests/` — Testy Vitest (graf, pokrewieństwo, schematy, reguły Firestore).
+- `src/app/` — Next.js App Router (`layout.tsx`, `page.tsx`, `/invite/[treeId]/[code]`, `manifest.ts`, `icon.tsx`, `error.tsx`, `not-found.tsx`).
+- `src/components/world3d/` — Scena WebGL 3D (`FamilyWorld3D`, `TreeSculpture3D`, `PersonBlock3D`, `TaperedBranchMesh`, `DroneCameraRig`, `SpatialHud`, `plaque-texture.ts`).
+- `src/components/spatial/` — Prymitywy szkła 3D (`SpatialCard3D`, `ZDepthStage`, `SpatialButton`, `SpatialPill`, `SpatialModal`).
+- `src/components/canvas/` — Kreator dodawania krewnych (`AddRelativeModal`).
+- `src/components/profile/` — Szuflada osoby, dane praktyczne, widoczność, wspomnienia, galeria, propozycje zmian, ustawienia, eksport/druk.
+- `src/components/kinship/` — Kalkulator pokrewieństwa 3D, statystyki rodu, kronika czasu.
+- `src/lib/graph/` — Czysty silnik grafu (`engine.ts`, `layout3d.ts`, `kinship.ts`, `gedcom.ts`) — zero importów React/Three/Firebase.
+- `src/lib/portability/` — Archiwa `.genealo.json`.
+- `src/lib/firebase/`, `src/lib/media/`, `src/lib/validation/`, `src/services/`, `src/types/`, `tests/`.
 
 ## Komendy
-- `npm run dev` — Serwer deweloperski Next.js.
-- `npm run build` — Budowa produkcyjna (`next build`).
-- `npm run lint` — ESLint.
+- `npm run dev` / `npm run build` / `npm run lint`
 - `npm test` — Testy jednostkowe Vitest (`tests/domain`, `tests/graph`).
 - `npm run test:rules` — Testy `firestore.rules` na lokalnym emulatorze (`demo-genealo`).
-- `npm run emulators` — Uruchomienie Firebase Emulator Suite (Auth, Firestore, Storage).
+- `npm run git:push -- <URL>` — Podpięcie i wypchnięcie repozytorium na GitHub/GitLab.
 
 ## Twarde Zakazy Architektoniczne
-1. **Izolacja PII (RODO):** ZAKAZ zapisywania telefonu, adresu, e-maila, dokładnych dat i wspomnień na dokumencie `Person`. Szkielet `Person` przechowuje tylko dane drzewa; dane wrażliwe trafiają wyłącznie do `entries` / `media` z `visibility` (`tree` | `close` | `private`) i `allowedUids`.
-2. **Egzekwowanie w bazie:** ZAKAZ filtrowania prywatności wyłącznie na froncie. Reguły w `firestore.rules` muszą być edytowane przez subagenta `firestore-rules-author` i weryfikowane negatywnymi testami emulatora.
-3. **Paleta i Estetyka Warm Spatial 3D:** ZAKAZ czystej bieli `#FFFFFF` i czystej czerni `#000000`. Tło wyłącznie ciepły kremowo-żółtawy (`#F7F3E6` / `#EFE9D6`), teksty wyłącznie w ciepłych odcieniach szarości (`#1F1E1B`, `#57544C`, `#8A867B`). Animacje 3D wyłącznie na `transform` i `opacity` + obsługa `prefers-reduced-motion`.
-4. **Czystość warstwy grafu:** Pliki w `src/lib/graph/**` nie mogą importować Reacta, Next.js ani Firebase.
-5. **Dyscyplina sesyjna:** W trybie pojedynczych tasków wykonuj dokładnie 1 plik `docs/tasks/Txx.md` na sesję i aktualizuj `docs/HANDOFF.md`.
+1. **Izolacja PII (RODO):** ZAKAZ zapisywania telefonu, adresu, e-maila, dokładnych dat i wspomnień na dokumencie `Person`.
+2. **Egzekwowanie w bazie:** ZAKAZ filtrowania prywatności wyłącznie na froncie. Edycje `firestore.rules` wyłącznie przez subagenta `firestore-rules-author`.
+3. **Paleta i Estetyka Warm Spatial 3D:** ZAKAZ czystej bieli `#FFFFFF` i czystej czerni `#000000`. Tło wyłącznie ciepły kremowo-żółtawy (`#F7F3E6` / `#F3EDE0` / `#EFE9D6`), teksty wyłącznie w ciepłych szarościach (`#1F1E1B`, `#57544C`, `#8A867B`). Zero zewnętrznych plików HDRI/czcionek z CDN w scenie 3D.
+4. **Czystość warstwy grafu:** Pliki w `src/lib/graph/**` nie mogą importować Reacta, Next.js, Three.js ani Firebase.

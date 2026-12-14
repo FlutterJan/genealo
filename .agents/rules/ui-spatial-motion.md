@@ -1,19 +1,19 @@
 ---
-description: Enforce Warm Cream & Stone Grayscale palette, Apple Spatial 3D depth/tilt transitions, 60 FPS GPU animations, and senior-friendly accessibility across UI files.
+description: Enforce Warm Cream & Stone Grayscale palette, WebGL 3D Blender clay maquette lighting, drone camera comfort, and accessibility across UI & 3D files.
 trigger: glob
-globs: "src/**/*.{tsx,css}"
+globs: "src/**/*.{tsx,ts,css}"
 ---
 
-# Reguły UI & Apple Spatial 3D (`ui-spatial-motion`)
+# Reguły UI & Sceny WebGL 3D (`ui-spatial-motion`)
 
 1. **Paleta Warm Cream & Grayscale:**
-   - Tło sceny: `#F7F3E6` (`--bg-canvas`) i `#EFE9D6` (`--bg-canvas-depth`). ZAKAZ `#FFFFFF` i zimnych błękitów/szarości.
-   - Powierzchnie szklane 3D: `rgba(253, 250, 241, 0.84)` z `backdrop-filter: blur(20px)`.
+   - Tło sceny WebGL i UI: `#F3EDE0` / `#F7F3E6` (`--bg-canvas`) i `#EFE9D6` (`--bg-canvas-depth`). ZAKAZ `#FFFFFF` i `#000000`.
+   - Powierzchnie szklane HUD: `rgba(253, 250, 241, 0.84)` z `backdrop-filter: blur(20px)`.
    - Teksty wyłącznie w ciepłych szarościach: główny `#1F1E1B` (AAA), wtórny `#57544C`, pomocniczy `#8A867B`.
-2. **Przestrzenność 3D i Przejścia Z-Axis:**
-   - Scena główna posiada `perspective: 1400px` (`ZDepthStage`). Przy otwieraniu profilu/modala tło cofa się (`scale(0.962)`, `rotateX(1.8deg)`, delikatny blur).
-   - Karty (`SpatialCard3D`) reagują fizycznym sprężystym pochyleniem `±4°` (`rotateX`, `rotateY`), górnym blikiem (`inset 0 1px 0 rgba(255,253,245,0.85)`) i wielowarstwowym cieniem.
-3. **Wydajność 60 FPS & Ergonomia:**
-   - Animuj wyłącznie `transform` i `opacity` (nie animuj `width`, `height`, `top`, `left`).
-   - Respektuj `useReducedMotion()` / `prefers-reduced-motion`.
-   - Wszystkie elementy klikalne na mobile/desktop mają minimum `44x44px` pola dotykowego.
+2. **Scena 3D i Kamera Drona:**
+   - Oświetlenie wyłącznie proceduralne (3-point studio + `<ContactShadows />` + wykładnicza mgła `#F3EDE0`). Nigdy nie pobieraj zewnętrznych plików `.hdr` z CDN.
+   - Klocki 3D (`PersonBlock3D`) mają fizyczną grubość, fazowane krawędzie (`RoundedBox`) i wysokiej rozdzielczości `CanvasTexture`.
+   - Wszelkie loty drona (`DroneCameraRig`) natychmiast oddają kontrolę przy ręcznym ruchu myszą lub dotykiem.
+3. **Ergonomia:**
+   - W trybie desktop panel osoby otwiera się obok ostrej sceny 3D (bez rozmywania płótna 3D).
+   - Respektuj `useReducedMotion()` oraz min. `44x44px` pola dotykowe.

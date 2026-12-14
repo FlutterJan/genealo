@@ -2,7 +2,7 @@
 
 ## 1. Stack i Tryby Działania
 - **Frontend & PWA:** Next.js 15 (App Router), React 19, TypeScript strict, Tailwind CSS v4, Framer Motion.
-- **Płótno drzewa:** `@xyflow/react` v12 (`onlyRenderVisibleElements`) + `elkjs/lib/elk.bundled.js`.
+- **Scena WebGL 3D & Kamera Drona:** Three.js + `@react-three/fiber` v9 + `@react-three/drei` v10 + czysty układ 3D (`src/lib/graph/layout3d.ts`).
 - **Backend:** Firebase v11 (Auth: Google + E-mail, Cloud Firestore, Firebase Storage).
 - **Tryb bezchmurowy / Offline:** Local Sandbox (`LocalSandboxRepository` z predefiniowanym 4-pokoleniowym rodem Kowalskich i Nowaków oraz przełącznikiem person) + Firebase Emulator Suite (`demo-genealo`) dla testów reguł bezpieczeństwa.
 

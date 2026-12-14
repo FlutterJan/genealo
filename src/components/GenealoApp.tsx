@@ -1,19 +1,24 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clock, Compass, GitBranch, Layers, Users, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { GitBranch, X } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { getFirebaseBundle } from '@/lib/firebase/client';
 import { getRepository } from '@/services';
 import { calculateKinship, type KinshipResult } from '@/lib/graph/kinship';
-import { ZDepthStage } from '@/components/spatial/ZDepthStage';
+import {
+  computeWorld3DLayout,
+  type SculptureLayoutMode,
+  type Vec3,
+} from '@/lib/graph/layout3d';
+import type { DroneFlightCommand } from '@/components/world3d/DroneCameraRig';
+import {
+  SpatialHud,
+  type TourStopInfo,
+} from '@/components/world3d/SpatialHud';
 import { AuthGate } from '@/components/auth/AuthGateModal';
 import { CreateTreeModal } from '@/components/auth/CreateTreeModal';
-import {
-  FamilyTreeCanvas,
-  type CanvasViewMode,
-} from '@/components/canvas/FamilyTreeCanvas';
-import { TopSpatialBar } from '@/components/canvas/TopSpatialBar';
 import { AddRelativeModal } from '@/components/canvas/AddRelativeModal';
 import { PersonSpatialSheet } from '@/components/profile/PersonSpatialSheet';
 import { ProposalsInboxModal } from '@/components/profile/ProposalsInboxModal';
@@ -34,6 +39,20 @@ import type {
 } from '@/services/repository';
 import type { PersonEntry, PlanTier, Tree, TreeSnapshot, UserIdentity } from '@/types/domain';
 
+const FamilyWorld3D = dynamic(
+  () => import('@/components/world3d/FamilyWorld3D').then((m) => m.FamilyWorld3D),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full items-center justify-center bg-[#F3EDE0]">
+        <p className="text-sm font-medium text-[#57544C]">
+          Budowanie rzeźby drzewa 3D...
+        </p>
+      </div>
+    ),
+  }
+);
+
 export function GenealoApp() {
   const repo = useMemo(() => getRepository(), []);
   const [user, setUser] = useState<UserIdentity | null>(null);
@@ -44,10 +63,14 @@ export function GenealoApp() {
   const [snapshot, setSnapshot] = useState<TreeSnapshot | null>(null);
 
   const [egoPersonId, setEgoPersonId] = useState<string>('');
-  const [focusPersonId, setFocusPersonId] = useState<string>('');
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
-  const [cameraJumpId, setCameraJumpId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<CanvasViewMode>('focus');
+  const [sculptureMode, setSculptureMode] = useState<SculptureLayoutMode>('tree');
+
+  // Drone camera & guided auto-tour state
+  const flightCounterRef = useRef(1);
+  const [flightCommand, setFlightCommand] = useState<DroneFlightCommand | null>(null);
+  const [tourActive, setTourActive] = useState(false);
+  const [tourIndex, setTourIndex] = useState(0);
 
   // Modals
   const [createTreeOpen, setCreateTreeOpen] = useState(false);
@@ -69,6 +92,84 @@ export function GenealoApp() {
       setToast((curr) => (curr === msg ? null : curr));
     }, 3400);
   }, []);
+
+  // Compute 3D sculpture / terrace layout purely from current graph
+  const worldLayout = useMemo(() => {
+    if (!snapshot) {
+      return computeWorld3DLayout({ persons: [], unions: [], unionChildren: [] }, sculptureMode);
+    }
+    return computeWorld3DLayout(
+      {
+        persons: snapshot.persons,
+        unions: snapshot.unions,
+        unionChildren: snapshot.unionChildren,
+      },
+      sculptureMode
+    );
+  }, [snapshot, sculptureMode]);
+
+  const flyToPerson = useCallback(
+    (personId: string) => {
+      const pLayout = worldLayout.persons.get(personId);
+      if (!pLayout) return;
+      setFlightCommand({
+        id: ++flightCounterRef.current,
+        kind: 'person',
+        position: pLayout.position,
+        rotationY: pLayout.rotationY,
+      });
+    },
+    [worldLayout]
+  );
+
+  const flyToOverview = useCallback(
+    (modeOverride?: SculptureLayoutMode) => {
+      setFlightCommand({
+        id: ++flightCounterRef.current,
+        kind: 'overview',
+        boundsRadius: worldLayout.boundsRadius,
+        maxGeneration: worldLayout.maxGeneration,
+        mode: modeOverride ?? sculptureMode,
+      });
+    },
+    [worldLayout.boundsRadius, worldLayout.maxGeneration, sculptureMode]
+  );
+
+  // Ordered chronological tour stops for "Lot drona"
+  const tourStops = useMemo<TourStopInfo[]>(() => {
+    if (!snapshot) return [];
+    const graph = {
+      persons: snapshot.persons,
+      unions: snapshot.unions,
+      unionChildren: snapshot.unionChildren,
+    };
+    const sorted = [...snapshot.persons].sort((a, b) => {
+      const ga = worldLayout.persons.get(a.id)?.generation ?? 0;
+      const gb = worldLayout.persons.get(b.id)?.generation ?? 0;
+      if (ga !== gb) return ga - gb;
+      return (a.birthYear ?? 9999) - (b.birthYear ?? 9999);
+    });
+    return sorted.map((person, idx) => ({
+      person,
+      generation: worldLayout.persons.get(person.id)?.generation ?? 0,
+      stepIndex: idx,
+      totalSteps: sorted.length,
+      kinshipLabel: egoPersonId
+        ? calculateKinship(graph, egoPersonId, person.id)?.label
+        : undefined,
+    }));
+  }, [snapshot, worldLayout, egoPersonId]);
+
+  useEffect(() => {
+    if (!tourActive || tourStops.length === 0) return;
+    const stop = tourStops[tourIndex % tourStops.length];
+    flyToPerson(stop.person.id);
+
+    const timer = setTimeout(() => {
+      setTourIndex((prev) => (prev + 1) % tourStops.length);
+    }, 3800);
+    return () => clearTimeout(timer);
+  }, [tourActive, tourIndex, tourStops, flyToPerson]);
 
   // Auth listener
   useEffect(() => {
@@ -111,13 +212,9 @@ export function GenealoApp() {
       setEgoPersonId((prev) =>
         snap.persons.some((p) => p.id === prev) ? prev : fallbackId
       );
-      setFocusPersonId((prev) =>
-        preferredFocusId && snap.persons.some((p) => p.id === preferredFocusId)
-          ? preferredFocusId
-          : snap.persons.some((p) => p.id === prev)
-            ? prev
-            : fallbackId
-      );
+      if (preferredFocusId && snap.persons.some((p) => p.id === preferredFocusId)) {
+        setSelectedPersonId(preferredFocusId);
+      }
     },
     [repo]
   );
@@ -166,6 +263,7 @@ export function GenealoApp() {
     const nextUser = await repo.switchSandboxPersona(uid);
     setSelectedPersonId(null);
     setActiveKinship(null);
+    setTourActive(false);
     setUser(nextUser);
     if (activeTreeId) {
       const snap = await repo.getTreeSnapshot(activeTreeId, nextUser.uid);
@@ -173,7 +271,6 @@ export function GenealoApp() {
       const claimed = snap.persons.find((p) => p.claimedByUid === nextUser.uid);
       if (claimed) {
         setEgoPersonId(claimed.id);
-        setFocusPersonId(claimed.id);
       }
     }
     showToast(`Przełączono podgląd na: ${nextUser.displayName}`);
@@ -193,7 +290,6 @@ export function GenealoApp() {
     if (!user || !activeTreeId) return;
     const { person } = await repo.addRelative(activeTreeId, user, input);
     await refreshActiveTree();
-    setCameraJumpId(person.id);
     setSelectedPersonId(person.id);
     showToast(`Dodano do drzewa: ${person.firstName} ${person.lastName}`);
   };
@@ -360,19 +456,6 @@ export function GenealoApp() {
     [activeKinship]
   );
 
-  const isStageRecessed = Boolean(
-    selectedPerson ||
-      createTreeOpen ||
-      addRelativeAnchorId ||
-      kinshipModalOpen ||
-      statsModalOpen ||
-      timelineModalOpen ||
-      settingsModalOpen ||
-      printModalOpen ||
-      proposalsModalOpen ||
-      anniversariesModalOpen
-  );
-
   if (!authReady) {
     return (
       <main className="flex min-h-dvh items-center justify-center p-6">
@@ -419,15 +502,24 @@ export function GenealoApp() {
     );
   }
 
+  const activeTourStop =
+    tourActive && tourStops.length > 0
+      ? tourStops[tourIndex % tourStops.length]
+      : null;
+
   return (
-    <div className="relative h-dvh w-screen overflow-hidden">
-      <TopSpatialBar
+    <div className="relative h-dvh w-screen overflow-hidden bg-[#F3EDE0]">
+      <SpatialHud
         trees={trees}
         activeTree={snapshot.tree}
         persons={snapshot.persons}
+        maxGeneration={worldLayout.maxGeneration}
         currentUser={user}
         egoPersonId={egoPersonId}
-        viewMode={viewMode}
+        sculptureMode={sculptureMode}
+        personPanelOpen={Boolean(selectedPerson)}
+        tourActive={tourActive}
+        activeTourStop={activeTourStop}
         pendingProposalsCount={pendingProposalsCount}
         upcomingEventsCount={upcomingEventsCount}
         sandboxPersonas={repo.listSandboxPersonas?.()}
@@ -435,22 +527,41 @@ export function GenealoApp() {
           setActiveTreeId(id);
           setSelectedPersonId(null);
           setActiveKinship(null);
+          setTourActive(false);
           await loadSnapshot(id, user.uid);
         }}
         onOpenCreateTree={() => setCreateTreeOpen(true)}
-        onChangeViewMode={(m) => {
-          setViewMode(m);
-          setCameraJumpId(null);
+        onChangeSculptureMode={(nextMode) => {
+          setTourActive(false);
+          setSculptureMode(nextMode);
+          flyToOverview(nextMode);
+        }}
+        onToggleTour={() => {
+          if (tourActive) {
+            setTourActive(false);
+          } else {
+            setSelectedPersonId(null);
+            setTourIndex(0);
+            setTourActive(true);
+          }
+        }}
+        onNextTourStop={() => {
+          if (tourStops.length > 0) {
+            setTourIndex((prev) => (prev + 1) % tourStops.length);
+          }
+        }}
+        onResetOverview={() => {
+          setTourActive(false);
+          flyToOverview();
         }}
         onChangeEgo={(id) => {
           setEgoPersonId(id);
-          setFocusPersonId(id);
-          setCameraJumpId(id);
+          flyToPerson(id);
         }}
         onJumpToPerson={(id) => {
-          setFocusPersonId(id);
-          setCameraJumpId(id);
+          setTourActive(false);
           setSelectedPersonId(id);
+          flyToPerson(id);
         }}
         onOpenKinship={() => setKinshipModalOpen(true)}
         onOpenStats={() => setStatsModalOpen(true)}
@@ -461,30 +572,36 @@ export function GenealoApp() {
         onSwitchSandboxPersona={handleSwitchSandboxPersona}
       />
 
-      {/* 3D Z-Axis Canvas Stage */}
-      <ZDepthStage isRecessed={isStageRecessed}>
-        <FamilyTreeCanvas
+      {/* Full-bleed WebGL 3D Blender Maquette & Drone World */}
+      <main className="h-full w-full">
+        <FamilyWorld3D
           persons={snapshot.persons}
           unions={snapshot.unions}
           unionChildren={snapshot.unionChildren}
+          layout={worldLayout}
+          mode={sculptureMode}
           egoPersonId={egoPersonId}
           selectedPersonId={selectedPersonId}
-          focusPersonId={focusPersonId}
-          viewMode={viewMode}
           kinshipHighlightPersonIds={kinshipPersonSet}
           kinshipHighlightUnionIds={kinshipUnionSet}
-          cameraFocusTargetId={cameraJumpId}
+          flightCommand={flightCommand}
+          tourActive={tourActive}
+          onCancelTour={() => setTourActive(false)}
           onSelectPerson={(id) => {
+            setTourActive(false);
             setSelectedPersonId(id);
-            setFocusPersonId(id);
+            flyToPerson(id);
           }}
-          onOpenAddRelative={(id) => setAddRelativeAnchorId(id)}
+          onOpenAddRelative={(id) => {
+            setTourActive(false);
+            setAddRelativeAnchorId(id);
+          }}
         />
-      </ZDepthStage>
+      </main>
 
       {/* Active Kinship Highlight Banner */}
       {activeKinship && (
-        <div className="pointer-events-auto fixed bottom-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full px-4 py-2 spatial-glass-elevated md:bottom-6">
+        <div className="pointer-events-auto fixed bottom-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full px-4 py-2 spatial-glass-elevated">
           <GitBranch className="h-4 w-4 text-[#1F1E1B]" />
           <span className="text-xs font-semibold text-[#1F1E1B]">
             {activeKinship.label} ({activeKinship.civilDegree}. stopień)
@@ -500,47 +617,7 @@ export function GenealoApp() {
         </div>
       )}
 
-      {/* Mobile Bottom Dock (< md) */}
-      <nav className="fixed inset-x-3 bottom-3 z-20 flex items-center justify-around rounded-2xl px-2 py-1.5 spatial-glass md:hidden">
-        <button
-          type="button"
-          onClick={() => setViewMode(viewMode === 'focus' ? 'full' : 'focus')}
-          className="flex min-h-[42px] cursor-pointer flex-col items-center justify-center px-3 text-[10px] font-medium text-[#1F1E1B]"
-        >
-          {viewMode === 'focus' ? (
-            <Layers className="mb-0.5 h-4 w-4" />
-          ) : (
-            <Compass className="mb-0.5 h-4 w-4" />
-          )}
-          {viewMode === 'focus' ? 'Mapa rodu' : 'Fokus'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setKinshipModalOpen(true)}
-          className="flex min-h-[42px] cursor-pointer flex-col items-center justify-center px-3 text-[10px] font-medium text-[#1F1E1B]"
-        >
-          <GitBranch className="mb-0.5 h-4 w-4" />
-          Relacje
-        </button>
-        <button
-          type="button"
-          onClick={() => setStatsModalOpen(true)}
-          className="flex min-h-[42px] cursor-pointer flex-col items-center justify-center px-3 text-[10px] font-medium text-[#1F1E1B]"
-        >
-          <Users className="mb-0.5 h-4 w-4" />
-          Statystyki
-        </button>
-        <button
-          type="button"
-          onClick={() => setTimelineModalOpen(true)}
-          className="flex min-h-[42px] cursor-pointer flex-col items-center justify-center px-3 text-[10px] font-medium text-[#1F1E1B]"
-        >
-          <Clock className="mb-0.5 h-4 w-4" />
-          Kronika
-        </button>
-      </nav>
-
-      {/* Spatial Profile Sheet */}
+      {/* Spatial Profile Sheet (renders crisply beside the live 3D world) */}
       <PersonSpatialSheet
         person={selectedPerson}
         tree={snapshot.tree}
@@ -597,10 +674,20 @@ export function GenealoApp() {
         unionChildren={snapshot.unionChildren}
         defaultFromId={egoPersonId}
         onHighlightPath={(res) => {
+          setTourActive(false);
           setActiveKinship(res);
           if (res) {
-            setViewMode('full');
             setSelectedPersonId(null);
+            const pts = res.pathPersonIds
+              .map((pid) => worldLayout.persons.get(pid)?.position)
+              .filter((pt): pt is Vec3 => Boolean(pt));
+            if (pts.length > 0) {
+              setFlightCommand({
+                id: ++flightCounterRef.current,
+                kind: 'path',
+                points: pts,
+              });
+            }
           }
         }}
       />
@@ -625,9 +712,8 @@ export function GenealoApp() {
         treeOwnerUid={snapshot.tree.ownerUid}
         onResolve={handleResolveProposal}
         onJumpToPerson={(pid) => {
-          setFocusPersonId(pid);
-          setCameraJumpId(pid);
           setSelectedPersonId(pid);
+          flyToPerson(pid);
         }}
       />
 
@@ -637,9 +723,8 @@ export function GenealoApp() {
         entries={snapshot.entries}
         persons={snapshot.persons}
         onSelectPerson={(pid) => {
-          setFocusPersonId(pid);
-          setCameraJumpId(pid);
           setSelectedPersonId(pid);
+          flyToPerson(pid);
         }}
       />
 
@@ -650,9 +735,8 @@ export function GenealoApp() {
         unions={snapshot.unions}
         entries={snapshot.entries}
         onJumpToPerson={(pid) => {
-          setFocusPersonId(pid);
-          setCameraJumpId(pid);
           setSelectedPersonId(pid);
+          flyToPerson(pid);
         }}
       />
 
@@ -679,7 +763,7 @@ export function GenealoApp() {
 
       {/* Toast */}
       {toast && (
-        <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#1F1E1B] px-4 py-2 text-xs font-medium text-[#F7F3E6] shadow-lg md:bottom-6">
+        <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#1F1E1B] px-4 py-2 text-xs font-medium text-[#F7F3E6] shadow-lg">
           {toast}
         </div>
       )}

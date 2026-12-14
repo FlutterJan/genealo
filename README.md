@@ -15,22 +15,14 @@ Otwórz [http://localhost:3000](http://localhost:3000). Aplikacja startuje od ra
 
 ---
 
-## Pobranie projektu na drugi laptop (GitHub / GitLab)
+## Pobranie projektu na drugi laptop (`https://github.com/FlutterJan/genealo.git`)
 
-Na tym komputerze repozytorium Git jest już zainicjalizowane na gałęzi `main`. Aby wypchnąć je do własnego konta GitHub/GitLab i pobrać na drugi laptop:
-
-1. Utwórz **nowe, puste repozytorium** na GitHubie (np. `https://github.com/TWOJ_LOGIN/genealo.git`) — bez dodawania `README` ani `.gitignore`.
-2. W katalogu projektu na **pierwszym laptopie** uruchom:
-   ```powershell
-   npm run git:push -- https://github.com/TWOJ_LOGIN/genealo.git
-   ```
-3. Na **drugim laptopie** pobierz projekt i uruchom go:
-   ```powershell
-   git clone https://github.com/TWOJ_LOGIN/genealo.git
-   cd genealo
-   npm install
-   npm run dev
-   ```
+```powershell
+git clone https://github.com/FlutterJan/genealo.git
+cd genealo
+npm install
+npm run dev
+```
 
 > **Przenoszenie danych między laptopami:**
 > - **W trybie Sandbox (bez chmury):** kliknij ikonę koła zębatego (**Ustawienia**) w górnym pasku → **Pobierz `.genealo.json`** (lub **GEDCOM `.ged`**) i wczytaj plik na drugim laptopie.
