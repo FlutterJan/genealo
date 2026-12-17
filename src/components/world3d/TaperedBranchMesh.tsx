@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Vec3 } from '@/lib/graph/layout3d';
@@ -15,14 +15,15 @@ interface TaperedBranchMeshProps {
   highlighted?: boolean;
   magnetActive?: boolean;
   dimmed?: boolean;
+  onClick?: () => void;
 }
 
-function buildTaperedTubeGeometry(
+function buildFlutedBranchGeometry(
   points: Vec3[],
   startRadius: number,
   endRadius: number,
-  tubularSegments = 28,
-  radialSegments = 10
+  tubularSegments = 30,
+  radialSegments = 14
 ): THREE.BufferGeometry {
   const vectors = points.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
   const curve = new THREE.CatmullRomCurve3(vectors, false, 'catmullrom', 0.45);
@@ -40,10 +41,13 @@ function buildTaperedTubeGeometry(
     const p = curve.getPointAt(t);
     const N = frames.normals[i];
     const B = frames.binormals[i];
-    const radius = startRadius + (endRadius - startRadius) * Math.pow(t, 0.85);
+    const baseR = startRadius + (endRadius - startRadius) * Math.pow(t, 0.84);
 
     for (let j = 0; j <= radialSegments; j++) {
       const v = (j / radialSegments) * Math.PI * 2;
+      // Subtle helical bark ridges matching Blender ancient-trunk.glb
+      const barkFlute = 1 + Math.sin(v * 5 + t * 7.5) * 0.065;
+      const radius = baseR * barkFlute;
       const sin = Math.sin(v);
       const cos = -Math.cos(v);
 
@@ -76,6 +80,7 @@ function buildTaperedTubeGeometry(
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geom.setIndex(indices);
+  geom.computeVertexNormals();
   return geom;
 }
 
@@ -89,18 +94,30 @@ export function TaperedBranchMesh({
   highlighted = false,
   magnetActive = false,
   dimmed = false,
+  onClick,
 }: TaperedBranchMeshProps) {
   const matRef = useRef<THREE.MeshStandardMaterial>(null);
+  const [hovered, setHovered] = useState(false);
 
-  const scaleMult = highlighted ? 1.42 : magnetActive ? 1.18 : 1;
+  useEffect(() => {
+    if (!hovered || typeof document === 'undefined') return;
+    document.body.style.cursor = 'pointer';
+    return () => {
+      document.body.style.cursor = 'auto';
+    };
+  }, [hovered]);
+
+  const active = highlighted || magnetActive || hovered;
+  const scaleMult = highlighted ? 1.38 : hovered ? 1.24 : magnetActive ? 1.15 : 1;
+
   const geometry = useMemo(
     () =>
-      buildTaperedTubeGeometry(
+      buildFlutedBranchGeometry(
         points,
         startRadius * scaleMult,
         endRadius * scaleMult,
-        isTrunk ? 38 : 26,
-        isTrunk ? 14 : 10
+        isTrunk ? 36 : 28,
+        isTrunk ? 16 : 14
       ),
     [points, startRadius, endRadius, isTrunk, scaleMult]
   );
@@ -111,27 +128,57 @@ export function TaperedBranchMesh({
 
   useFrame((state) => {
     if (!matRef.current) return;
-    if (highlighted || magnetActive) {
-      const pulse = 0.35 + Math.sin(state.clock.elapsedTime * 3.2) * 0.18;
-      matRef.current.emissiveIntensity = highlighted ? pulse + 0.25 : pulse * 0.65;
+    if (active) {
+      const pulse = 0.38 + Math.sin(state.clock.elapsedTime * 3.4) * 0.18;
+      matRef.current.emissiveIntensity =
+        highlighted || hovered ? pulse + 0.28 : pulse * 0.65;
     } else {
       matRef.current.emissiveIntensity = 0;
     }
   });
 
-  const color = highlighted || magnetActive ? accentColor : baseColor;
+  const resolvedAccent = hovered ? '#D97706' : accentColor;
+  const color = active ? resolvedAccent : baseColor;
 
   return (
-    <mesh geometry={geometry} castShadow receiveShadow>
+    <mesh
+      geometry={geometry}
+      castShadow
+      receiveShadow
+      onPointerOver={
+        onClick
+          ? (e) => {
+              e.stopPropagation();
+              setHovered(true);
+            }
+          : undefined
+      }
+      onPointerOut={
+        onClick
+          ? (e) => {
+              e.stopPropagation();
+              setHovered(false);
+            }
+          : undefined
+      }
+      onClick={
+        onClick
+          ? (e) => {
+              e.stopPropagation();
+              onClick();
+            }
+          : undefined
+      }
+    >
       <meshStandardMaterial
         ref={matRef}
         color={color}
-        emissive={highlighted || magnetActive ? accentColor : '#000000'}
+        emissive={active ? resolvedAccent : '#000000'}
         emissiveIntensity={0}
-        roughness={highlighted || magnetActive ? 0.35 : 0.78}
-        metalness={highlighted || magnetActive ? 0.14 : 0.04}
+        roughness={active ? 0.36 : 0.82}
+        metalness={active ? 0.16 : 0.03}
         transparent={dimmed}
-        opacity={dimmed ? 0.22 : 1}
+        opacity={dimmed ? 0.24 : 1}
       />
     </mesh>
   );

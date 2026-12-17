@@ -217,30 +217,38 @@ export function computeWorld3DLayout(
   const { byGen, maxGen } = orderPersonsByGeneration(graph, genMap);
   let maxDist = 6;
 
+  const adjForDepth = buildGraphAdjacency(graph);
+
   if (mode === 'tree') {
     for (let g = 0; g <= maxGen; g++) {
       const ids = byGen.get(g) ?? [];
       const count = ids.length;
       if (count === 0) continue;
 
-      const y = 1.55 + g * 3.05;
-      const minChord = 2.95;
+      const y = 1.65 + g * 3.12;
+      const minChord = 3.12;
       const span =
         count === 1
           ? 0
-          : Math.min(Math.PI * 1.28, Math.max(Math.PI * 0.56, (count - 1) * 0.45));
-      const baseRadius = 2.55 + g * 2.35;
+          : Math.min(Math.PI * 1.32, Math.max(Math.PI * 0.58, (count - 1) * 0.46));
+      const baseRadius = 2.65 + g * 2.38;
       const radius =
         count === 1
           ? baseRadius
           : Math.max(baseRadius, (minChord * (count - 1)) / Math.max(0.45, span));
 
-      maxDist = Math.max(maxDist, radius + 2.5);
-
       ids.forEach((pid, idx) => {
         const theta = count === 1 ? 0 : -span / 2 + (idx / (count - 1)) * span;
-        const x = Number((Math.sin(theta) * radius).toFixed(3));
-        const z = Number((Math.cos(theta) * radius).toFixed(3));
+        // Group siblings/partners on a shared organic 3D bough depth
+        const parentUnion = (adjForDepth.parentUnionsByChildId.get(pid) ?? [])[0];
+        const partnerUnion = (adjForDepth.unionsByPartnerId.get(pid) ?? [])[0];
+        const boughKey = parentUnion?.id ?? partnerUnion?.id ?? pid;
+        const depthOffset = g === 0 ? 0 : (hashSeed(`bough_${boughKey}`) - 0.5) * 0.68;
+        const r = radius + depthOffset;
+        maxDist = Math.max(maxDist, r + 2.6);
+
+        const x = Number((Math.sin(theta) * r).toFixed(3));
+        const z = Number((Math.cos(theta) * r).toFixed(3));
         const rotY = Number((theta * 0.72).toFixed(3));
         persons.set(pid, {
           id: pid,
@@ -411,13 +419,13 @@ export function computeWorld3DLayout(
         id: `branch_${uc.id}`,
         fromUnionId: uc.unionId,
         toPersonId: uc.childId,
-        startRadius: 0.14,
-        endRadius: 0.068,
+        startRadius: 0.145,
+        endRadius: 0.082,
         points: [
           [ux, uy - 0.34, uz],
           [ux * 0.72 + midX * 0.28, uy + (cy - uy) * 0.26, uz * 0.72 + midZ * 0.28],
           [midX * 0.9, uy + (cy - uy) * 0.58, midZ * 0.9],
-          [cx, cy - 0.74, cz],
+          [cx, cy - 0.86, cz],
         ],
       });
     } else {
@@ -425,42 +433,42 @@ export function computeWorld3DLayout(
         id: `conduit_${uc.id}`,
         fromUnionId: uc.unionId,
         toPersonId: uc.childId,
-        startRadius: 0.088,
-        endRadius: 0.056,
+        startRadius: 0.09,
+        endRadius: 0.062,
         points: [
           [ux, uy - 0.46, uz - 0.08],
           [ux, uy - 0.84, uz + (cz - uz) * 0.34],
-          [cx, cy - 0.76, uz + (cz - uz) * 0.76],
-          [cx, cy - 0.76, cz - 0.16],
+          [cx, cy - 0.84, uz + (cz - uz) * 0.76],
+          [cx, cy - 0.86, cz - 0.06],
         ],
       });
     }
   }
 
-  // Minimalist sculpted canopy leaves in tree mode
+  // Sculpted Blender botanical canopy cluster placements in tree mode
   if (mode === 'tree') {
     for (const p of graph.persons) {
       const pl = persons.get(p.id);
       if (!pl) continue;
-      const leafCount = pl.generation === 0 ? 4 : 9;
+      const leafCount = pl.generation === 0 ? 3 : 5;
       for (let i = 0; i < leafCount; i++) {
         const s1 = hashSeed(`${p.id}_a_${i}`);
         const s2 = hashSeed(`${p.id}_b_${i}`);
         const s3 = hashSeed(`${p.id}_c_${i}`);
         const angle = s1 * Math.PI * 2;
-        const spread = 0.85 + s2 * 1.45;
+        const spread = 0.75 + s2 * 1.45;
         const lx = pl.position[0] + Math.cos(angle) * spread;
-        const ly = pl.position[1] + 0.75 + s3 * 1.35;
-        const lz = pl.position[2] + Math.sin(angle) * spread;
+        const ly = pl.position[1] + 0.98 + s3 * 1.15;
+        const lz = pl.position[2] + Math.sin(angle) * spread - 0.25;
 
         leaves.push({
           position: [Number(lx.toFixed(3)), Number(ly.toFixed(3)), Number(lz.toFixed(3))],
           rotation: [
-            Number(((s1 - 0.5) * 0.9).toFixed(3)),
+            Number(((s1 - 0.5) * 0.45).toFixed(3)),
             Number((s2 * Math.PI * 2).toFixed(3)),
-            Number(((s3 - 0.5) * 0.9).toFixed(3)),
+            Number(((s3 - 0.5) * 0.45).toFixed(3)),
           ],
-          scale: Number((0.18 + s2 * 0.18).toFixed(3)),
+          scale: Number((0.36 + s2 * 0.24).toFixed(3)),
         });
       }
     }
@@ -529,4 +537,37 @@ export function getMagneticNeighbors(
     prevInGenId,
     nextInGenId,
   };
+}
+
+/**
+ * Pure helper resolving which person to fly to when the user clicks an interactive 3D branch.
+ * Toggles naturally between child and parent so clicking a branch always glides to the other end.
+ */
+export function resolveBranchTargetPersonId(
+  branch: Pick<BranchTube3DLayout, 'fromUnionId' | 'toPersonId' | 'isTrunk'>,
+  unions: ReadonlyArray<{ id: string; partnerIds: string[] }>,
+  currentFocusId: string | null
+): string | null {
+  if (branch.isTrunk) return null;
+  const parentUnion = branch.fromUnionId
+    ? unions.find((u) => u.id === branch.fromUnionId)
+    : undefined;
+  const parentIds = parentUnion?.partnerIds ?? [];
+
+  if (branch.toPersonId && parentIds.length > 0) {
+    if (currentFocusId === branch.toPersonId) {
+      return parentIds[0];
+    }
+    return branch.toPersonId;
+  }
+  if (branch.toPersonId) {
+    return branch.toPersonId;
+  }
+  if (parentIds.length > 0) {
+    if (currentFocusId && parentIds.includes(currentFocusId) && parentIds.length > 1) {
+      return parentIds.find((id) => id !== currentFocusId) ?? parentIds[0];
+    }
+    return parentIds[0];
+  }
+  return null;
 }

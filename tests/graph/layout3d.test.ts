@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeWorld3DLayout,
   getMagneticNeighbors,
+  resolveBranchTargetPersonId,
 } from '@/lib/graph/layout3d';
 import type { FamilyGraphData } from '@/lib/graph/engine';
 
@@ -99,5 +100,9 @@ describe('3D Sculptural Tree & Terrace Layout Engine', () => {
     const janNeighbors = getMagneticNeighbors(graph, layout, 'p_jan');
     expect(janNeighbors.nextInGenId).toBe('p_zofia');
     expect(janNeighbors.prevInGenId).toBeNull();
+
+    const janBranch = layout.branches.find((b) => b.toPersonId === 'p_jan')!;
+    expect(resolveBranchTargetPersonId(janBranch, graph.unions, null)).toBe('p_jan');
+    expect(resolveBranchTargetPersonId(janBranch, graph.unions, 'p_jan')).toBe('p_dad');
   });
 });

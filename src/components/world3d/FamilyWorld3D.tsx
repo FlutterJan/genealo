@@ -15,6 +15,7 @@ import {
 import { TreeSculpture3D } from '@/components/world3d/TreeSculpture3D';
 import { calculateKinship } from '@/lib/graph/kinship';
 import {
+  type BranchTube3DLayout,
   type SculptureLayoutMode,
   type World3DLayoutResult,
 } from '@/lib/graph/layout3d';
@@ -41,6 +42,7 @@ interface FamilyWorld3DProps {
   onMagnetSnap: (personId: string | null) => void;
   onFirstGesture?: () => void;
   onSelectPerson: (personId: string) => void;
+  onSelectBranch: (branch: BranchTube3DLayout) => void;
   onOpenAddRelative: (personId: string) => void;
 }
 
@@ -172,6 +174,12 @@ function SceneAtmosphereRig({ mood }: { mood: SceneMood }) {
         intensity={theme.rimIntensity}
         color={theme.rimColor}
       />
+      {/* Subtle upward bounce light to sculpt the floating rock crag facets & hanging roots underneath */}
+      <directionalLight
+        position={[4, -14, 12]}
+        intensity={theme.isDark ? 0.55 : 0.72}
+        color={theme.isDark ? '#38BDF8' : '#FDE68A'}
+      />
     </>
   );
 }
@@ -197,6 +205,7 @@ export function FamilyWorld3D({
   onMagnetSnap,
   onFirstGesture,
   onSelectPerson,
+  onSelectBranch,
   onOpenAddRelative,
 }: FamilyWorld3DProps) {
   const kinshipLabelsById = useMemo(() => {
@@ -240,6 +249,7 @@ export function FamilyWorld3D({
           kinshipHighlightPersonIds={kinshipHighlightPersonIds}
           kinshipHighlightUnionIds={kinshipHighlightUnionIds}
           onSelectPerson={onSelectPerson}
+          onSelectBranch={onSelectBranch}
           onOpenAddRelative={onOpenAddRelative}
         />
 

@@ -16,7 +16,6 @@ import {
   GitBranch,
   Heart,
   Layers,
-  Magnet,
   Maximize2,
   Moon,
   Move,
@@ -659,7 +658,8 @@ export function SpatialHud({
               <Move className="h-3.5 w-3.5" />
             </motion.span>
             <span className="text-xs font-medium">
-              Przeciągaj drzewo — <strong className="font-semibold">magnesy</strong> same wycentrują bliskich
+              Przeciągaj swobodnie po gałęziach •{' '}
+              <strong className="font-semibold">PPM: obrót 3D</strong> • kliknij gałąź lub osobę
             </span>
             <button
               type="button"
@@ -918,7 +918,7 @@ export function SpatialHud({
           </button>
         </div>
 
-        {/* Magnetic vs Free 360° Camera Switch */}
+        {/* Free Branch-Pan vs 360° Orbit Camera Switch */}
         <div
           className={cn(
             'flex shrink-0 items-center gap-0.5 rounded-2xl p-0.5',
@@ -927,24 +927,24 @@ export function SpatialHud({
         >
           <button
             type="button"
-            onClick={() => onChangeControlMode('magnetic')}
-            title="Przeciąganie z magnesami (domyślne, najprostsze)"
+            onClick={() => onChangeControlMode('pan')}
+            title="Przesuwaj swobodnie po gałęziach (LPM przesuwa, PPM obraca 3D)"
             className={cn(
               'flex min-h-[34px] cursor-pointer items-center gap-1 rounded-xl px-2.5 text-[11px] font-semibold transition-all',
-              controlMode === 'magnetic'
+              controlMode === 'pan'
                 ? isNight
                   ? 'bg-[#F59E0B] text-[#14181F] shadow-sm'
                   : 'bg-[#1F1E1B] text-[#F7F3E6] shadow-sm'
                 : 'opacity-75 hover:opacity-100'
             )}
           >
-            <Magnet className="h-3.5 w-3.5" />
-            <span>Magnesy</span>
+            <Move className="h-3.5 w-3.5" />
+            <span>Przesuwaj</span>
           </button>
           <button
             type="button"
             onClick={() => onChangeControlMode('orbit')}
-            title="Swobodny obrót kamery 360° wokół rzeźby"
+            title="Obracaj kamerę 360° wokół wyspy i drzewa (LPM obraca, PPM przesuwa)"
             className={cn(
               'flex min-h-[34px] cursor-pointer items-center gap-1 rounded-xl px-2 text-[11px] font-semibold transition-all',
               controlMode === 'orbit'
@@ -955,7 +955,7 @@ export function SpatialHud({
             )}
           >
             <Compass className="h-3.5 w-3.5" />
-            <span>360°</span>
+            <span>Obrót 3D</span>
           </button>
         </div>
 

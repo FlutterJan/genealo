@@ -1,18 +1,18 @@
 ---
 name: webgl-drone-scene
-description: Guidelines for Genealo's Three.js / React Three Fiber 3D sculptural tree maquette, magnetic drag-and-snap camera physics, generational jewel accents, and 3 lighting moods.
+description: Guidelines for Genealo's Blender-sculpted PBR GLB sanctuary models, interactive 3D family branches, free branch-pan & 360° orbit camera physics, and 3 lighting moods.
 ---
 
-# WebGL 3D Sculptural Tree & Magnetic Rig (`webgl-drone-scene`)
+# WebGL 3D Blender Sanctuary & Spatial Camera (`webgl-drone-scene`)
 
-## 1. 3 Lighting Moods & High-Contrast Chiaroscuro Shadows
-- Defined in `src/components/world3d/scene-palette.ts` (`MOOD_THEMES`: `studio`, `sunset`, `night`) and smoothly interpolated in `SceneAtmosphereRig` (`FamilyWorld3D.tsx`).
-- Strong directional sun (`intensity: 1.45..2.75`, `2048x2048` shadow map) paired with low ambient fill (`0.34..0.42`) and grounded `<ContactShadows opacity={0.56..0.75} />` for sculpted architectural shadows. Zero external CDN HDRI or audio files.
+## 1. Blender 5.3 PBR `.glb` Assets (`public/models/` & `BlenderModels.tsx`)
+- `sanctuary-island.glb` — Floating sculpted rock crag & travertine sanctuary deck with concentric inlaid brass rings, moss cushions, hanging root tendrils, and glowing stone cairn lanterns.
+- `ancient-trunk.glb` — Helical-fluted ancient walnut trunk with flaring buttress roots and mossy collar.
+- `heirloom-monolith.glb` — Bevelled stone/porcelain portrait monolith (`Mat_MonolithBody`) with brushed-brass front bezel (`Mat_BrassTrim`), dynamic accent pedestal/crest (`Mat_Accent`), and carved lower branch socket (`Mat_SocketBronze`), framing a high-DPI `1024x640` `THREE.CanvasTexture` portrait (`z = +0.175`).
+- `canopy-cluster.glb` & `union-rings.glb` — Layered botanical leaf rosettes with golden buds and interlocked gold wedding rings.
 
-## 2. Physical Monoliths, Jewel Accents & High-DPI Plaques
-- Unified Botanical Emerald-Jade tonal progression (`#164E46`, `#115E53`, `#0F6E5F`, `#137D6B`) with Warm Brushed Amber (`#D97706` / `#B45309`) reserved for Ego & active highlights; resting pedestals stay neutral stone/slate and light up only when focused.
-- Plaques render to `1024x640` `THREE.CanvasTexture` (`SRGBColorSpace`, `anisotropy: 8`), switching automatically to dark obsidian OLED lantern surfaces (`#152030`) with `emissiveMap` glow in `night` mood.
-
-## 3. Magnetic Drag-and-Snap Rig (`DroneCameraRig.tsx`)
-- Default `'magnetic'` mode maps 1-finger / left-mouse drag (`dx`, `dy`) across continuous generation & sibling rails with inertia, magnetic spring detents, gimbal banking (`±0.038 rad`), and procedural Web Audio clicks (`tactile-sfx.ts`).
-- Optional `'orbit'` (`360°`) mode enables full `<OrbitControls>` inspection around the sculpture.
+## 2. Non-Locking Free Branch-Pan & 360° Orbit Camera (`DroneCameraRig.tsx`)
+- Built on damped `<OrbitControls screenSpacePanning>` with zero elastic snap-back so dragging never fights the user:
+  - `'pan'` (`Przesuwaj`, default): Left-drag / 1-finger pans freely across X/Y/Z through all branches; Right-drag / 2-finger orbits 360° around the floating island.
+  - `'orbit'` (`Obrót 3D`): Left-drag orbits 360° around the focal branch; Right-drag pans.
+- Every 3D branch (`TaperedBranchMesh`) and marriage ring (`UnionRingsModel`) is hoverable and clickable (`resolveBranchTargetPersonId`), triggering a smooth quadratic Bezier flight along that family branch.

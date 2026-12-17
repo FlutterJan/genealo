@@ -2,13 +2,14 @@
 
 ## Stack Technologiczny
 - **Framework:** Next.js 15 (App Router), React 19, TypeScript (`strict: true`).
-- **Scena 3D & Magnetyczna Fizyka:** Three.js (`three`), `@react-three/fiber` v9, `@react-three/drei` v10 + Tailwind CSS v4 + Framer Motion + Web Audio (`tactile-sfx.ts`).
+- **Scena 3D, Modele Blender PBR & Sterowanie Przestrzenne:** Three.js (`three`), `@react-three/fiber` v9, `@react-three/drei` v10 (`useGLTF`), modele `.glb` z Blendera (`public/models/*.glb`) + Tailwind CSS v4 + Framer Motion + Web Audio (`tactile-sfx.ts`).
 - **Walidacja:** Zod v3.
 - **Backend i testy:** Firebase v11 (Auth, Cloud Firestore, Storage, Security Rules) + Emulator Suite (`demo-genealo`) + Vitest + `@firebase/rules-unit-testing`. Tryb **Local Sandbox** działa bez konfiguracji chmury.
 
 ## Mapa Katalogów
 - `src/app/` — Next.js App Router (`layout.tsx`, `page.tsx`, `/invite/[treeId]/[code]`, `manifest.ts`, `icon.tsx`, `error.tsx`, `not-found.tsx`).
-- `src/components/world3d/` — Scena WebGL 3D, magnetyczne sterowanie przeciąganiem (`DroneCameraRig`), oświetlenie nastrojowe (`Studio` / `Złota Godzina` / `Nocny Ogród`), klocki 3D, gałęzie i HUD (`SpatialHud`).
+- `public/models/` — Rzeźbione w Blenderze 5.3 wielomateriałowe modele PBR `.glb` (`sanctuary-island.glb`, `ancient-trunk.glb`, `heirloom-monolith.glb`, `canopy-cluster.glb`, `union-rings.glb`).
+- `src/components/world3d/` — Scena WebGL 3D, loader modeli z Blendera (`BlenderModels.tsx`), swobodne przesuwanie po gałęziach i obrót 360° (`DroneCameraRig`), klikalne gałęzie 3D (`TaperedBranchMesh`), oświetlenie nastrojowe (`Studio` / `Złota Godzina` / `Nocny Ogród`) i HUD (`SpatialHud`).
 - `src/components/spatial/` — Prymitywy szkła 3D i animacji sprężystych.
 - `src/components/canvas/` — Kreator dodawania krewnych (`AddRelativeModal`).
 - `src/components/profile/` — Magnetyczna szuflada osoby, dane praktyczne, widoczność, wspomnienia, galeria, propozycje zmian, ustawienia, druk.

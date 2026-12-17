@@ -11,6 +11,7 @@ import { calculateKinship, type KinshipResult } from '@/lib/graph/kinship';
 import {
   computeWorld3DLayout,
   getMagneticNeighbors,
+  resolveBranchTargetPersonId,
   type SculptureLayoutMode,
   type Vec3,
 } from '@/lib/graph/layout3d';
@@ -85,7 +86,7 @@ export function GenealoApp() {
   const [sculptureMode, setSculptureMode] =
     useState<SculptureLayoutMode>('tree');
   const [controlMode, setControlMode] =
-    useState<CameraControlMode>('magnetic');
+    useState<CameraControlMode>('pan');
   const [mood, setMood] = useState<SceneMood>('studio');
   const [soundMuted, setSoundMuted] = useState(false);
   const [showDragHint, setShowDragHint] = useState(true);
@@ -179,7 +180,6 @@ export function GenealoApp() {
   const flyToGeneration = useCallback((generation: number) => {
     setTourActive(false);
     setShowDragHint(false);
-    setControlMode('magnetic');
     setFlightCommand({
       id: ++flightCounterRef.current,
       kind: 'generation',
@@ -686,11 +686,11 @@ export function GenealoApp() {
         }}
         onChangeControlMode={(nextControl) => {
           setControlMode(nextControl);
-          tactileSfx.playMagneticSnap(nextControl === 'magnetic' ? 1.1 : 0.9);
+          tactileSfx.playMagneticSnap(nextControl === 'pan' ? 1.08 : 0.92);
           showToast(
-            nextControl === 'magnetic'
-              ? 'Włączono przeciąganie z magnesami'
-              : 'Włączono swobodny obrót 360°'
+            nextControl === 'pan'
+              ? 'Tryb: Swobodne przesuwanie po gałęziach (PPM = obrót 3D)'
+              : 'Tryb: Swobodny obrót 3D wokół wyspy (PPM = przesuwanie)'
           );
         }}
         onChangeMood={(nextMood) => {
@@ -802,6 +802,23 @@ export function GenealoApp() {
             tactileSfx.playSelectChime();
             flyToPerson(id);
           }}
+          onSelectBranch={(branch) => {
+            setTourActive(false);
+            const currentFocus = selectedPersonId ?? magnetPersonId;
+            const destId = resolveBranchTargetPersonId(
+              branch,
+              snapshot.unions,
+              currentFocus
+            );
+            if (destId) {
+              setMagnetPersonId(destId);
+              if (selectedPersonId) {
+                setSelectedPersonId(destId);
+              }
+              tactileSfx.playMagneticSnap(1.06);
+              flyToPerson(destId);
+            }
+          }}
           onOpenAddRelative={(id) => {
             setTourActive(false);
             setAddRelativeAnchorId(id);
@@ -812,7 +829,7 @@ export function GenealoApp() {
       {/* Active Kinship Highlight Banner */}
       {activeKinship && (
         <div className="pointer-events-auto fixed bottom-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full px-4 py-2 spatial-glass-elevated">
-          <GitBranch className="h-4 w-4 text-[#C2410C]" />
+          <GitBranch className="h-4 w-4 text-[#0F6E5F]" />
           <span className="text-xs font-semibold text-[#1F1E1B]">
             {activeKinship.label} ({activeKinship.civilDegree}. stopień)
           </span>
