@@ -1,17 +1,26 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter } from 'next/font/google';
+import { Cormorant_Garamond, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 
-const inter = Inter({
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin', 'latin-ext'],
+  weight: ['400', '500', '600', '700'],
   display: 'swap',
-  variable: '--font-inter',
+  variable: '--font-sans',
+});
+
+const cormorantGaramond = Cormorant_Garamond({
+  subsets: ['latin', 'latin-ext'],
+  weight: ['500', '600', '700'],
+  style: ['normal', 'italic'],
+  display: 'swap',
+  variable: '--font-serif',
 });
 
 export const metadata: Metadata = {
   title: 'genealo — Przestrzenna Kronika Rodzinna',
   description:
-    'Interaktywne drzewo genealogiczne 3D dla całej rodziny: wspomnienia, zdjęcia, kontakty i stopnie pokrewieństwa z kontrolą prywatności.',
+    'Luksusowa, interaktywna kronika genealogiczna 3D dla całej rodziny: wspomnienia, zdjęcia, kontakty i stopnie pokrewieństwa z kontrolą prywatności.',
   applicationName: 'genealo',
   appleWebApp: {
     capable: true,
@@ -21,7 +30,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#F7F3E6',
+  themeColor: '#F4EFE6',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
@@ -34,8 +43,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pl" className={inter.variable}>
-      <body className="font-sans antialiased selection:bg-[#1F1E1B]/15 selection:text-[#1F1E1B]">
+    <html
+      lang="pl"
+      className={`${plusJakartaSans.variable} ${cormorantGaramond.variable}`}
+    >
+      <body className="font-sans antialiased selection:bg-[#C9A462]/25 selection:text-[#211B18]">
         {children}
       </body>
     </html>
