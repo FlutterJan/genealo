@@ -28,21 +28,40 @@ import type {
 
 const STORAGE_KEY = 'genealo_sandbox_state_v1';
 
+const DEMO_PORTRAIT_URLS: Record<string, string> = {
+  p_stanislaw: '/portraits/p_stanislaw.webp',
+  p_helena: '/portraits/p_helena.webp',
+  p_jozef: '/portraits/p_jozef.webp',
+  p_maria: '/portraits/p_maria.webp',
+  p_marek: '/portraits/p_marek.webp',
+  p_anna: '/portraits/p_anna.webp',
+  p_ewelinadiv: '/portraits/p_ewelinadiv.webp',
+  p_katarzyna: '/portraits/p_katarzyna.webp',
+  p_piotr: '/portraits/p_piotr.webp',
+  p_jan: '/portraits/p_jan.webp',
+  p_zofia: '/portraits/p_zofia.webp',
+  p_oliwia: '/portraits/p_oliwia.webp',
+  p_tomek: '/portraits/p_tomek.webp',
+};
+
 export const SANDBOX_PERSONAS: UserIdentity[] = [
   {
     uid: 'u_jan',
     displayName: 'Jan Kowalski (Ty)',
     email: 'jan.kowalski@rodzina.pl',
+    avatarUrl: '/portraits/p_jan.webp',
   },
   {
     uid: 'u_maria',
     displayName: 'Babcia Maria',
     email: 'maria.kowalska@rodzina.pl',
+    avatarUrl: '/portraits/p_maria.webp',
   },
   {
     uid: 'u_tomek',
     displayName: 'Kuzyn Tomek',
     email: 'tomek.nowak@rodzina.pl',
+    avatarUrl: '/portraits/p_tomek.webp',
   },
 ];
 
@@ -259,6 +278,10 @@ function buildSeedDatabase(): SandboxDatabase {
       updatedAt: now,
     },
   ];
+  const personsWithPortraits: Person[] = persons.map((p) => ({
+    ...p,
+    avatarThumbUrl: DEMO_PORTRAIT_URLS[p.id],
+  }));
 
   const unions: Union[] = [
     { id: 'u_pradziadkowie', treeId, partnerIds: ['p_stanislaw', 'p_helena'], type: 'marriage', startYear: 1945 },
@@ -455,7 +478,7 @@ function buildSeedDatabase(): SandboxDatabase {
         tree,
         members,
         invites,
-        persons,
+        persons: personsWithPortraits,
         unions,
         unionChildren,
         entries,
@@ -475,7 +498,21 @@ function readDb(): SandboxDatabase {
     return seed;
   }
   try {
-    return JSON.parse(raw) as SandboxDatabase;
+    const parsed = JSON.parse(raw) as SandboxDatabase;
+    // Backfill V5 editorial demo portraits into any previously saved sandbox cache
+    let mutated = false;
+    for (const snap of Object.values(parsed.trees ?? {})) {
+      for (const p of snap.persons ?? []) {
+        if (!p.avatarThumbUrl && DEMO_PORTRAIT_URLS[p.id]) {
+          p.avatarThumbUrl = DEMO_PORTRAIT_URLS[p.id];
+          mutated = true;
+        }
+      }
+    }
+    if (mutated) {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+    }
+    return parsed;
   } catch {
     const seed = buildSeedDatabase();
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));

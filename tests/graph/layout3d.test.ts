@@ -105,4 +105,101 @@ describe('3D Sculptural Tree & Terrace Layout Engine', () => {
     expect(resolveBranchTargetPersonId(janBranch, graph.unions, null)).toBe('p_jan');
     expect(resolveBranchTargetPersonId(janBranch, graph.unions, 'p_jan')).toBe('p_dad');
   });
+
+  it('guarantees zero branch curve collisions with any of 13 cards in tree and terrace modes', () => {
+    const full13Graph: FamilyGraphData = {
+      persons: [
+        p('p_stanislaw', 'Stanisław'),
+        p('p_helena', 'Helena'),
+        p('p_jozef', 'Józef'),
+        p('p_maria', 'Maria'),
+        p('p_marek', 'Marek'),
+        p('p_anna', 'Anna'),
+        p('p_ewelina', 'Ewelina'),
+        p('p_piotr', 'Piotr'),
+        p('p_katarzyna', 'Katarzyna'),
+        p('p_jan', 'Jan'),
+        p('p_zofia', 'Zofia'),
+        p('p_tomek', 'Tomek'),
+        p('p_oliwia', 'Oliwia'),
+      ],
+      unions: [
+        { id: 'u1', treeId: 't1', partnerIds: ['p_stanislaw', 'p_helena'], type: 'marriage' },
+        { id: 'u2', treeId: 't1', partnerIds: ['p_jozef', 'p_maria'], type: 'marriage' },
+        { id: 'u3', treeId: 't1', partnerIds: ['p_marek', 'p_anna'], type: 'marriage' },
+        { id: 'u4', treeId: 't1', partnerIds: ['p_marek', 'p_ewelina'], type: 'divorced' },
+        { id: 'u5', treeId: 't1', partnerIds: ['p_piotr', 'p_katarzyna'], type: 'marriage' },
+      ],
+      unionChildren: [
+        { id: 'uc1', treeId: 't1', unionId: 'u1', childId: 'p_jozef', pedigree: 'biological' },
+        { id: 'uc2', treeId: 't1', unionId: 'u1', childId: 'p_katarzyna', pedigree: 'biological' },
+        { id: 'uc3', treeId: 't1', unionId: 'u2', childId: 'p_marek', pedigree: 'biological' },
+        { id: 'uc4', treeId: 't1', unionId: 'u3', childId: 'p_jan', pedigree: 'biological' },
+        { id: 'uc5', treeId: 't1', unionId: 'u3', childId: 'p_zofia', pedigree: 'biological' },
+        { id: 'uc6', treeId: 't1', unionId: 'u4', childId: 'p_oliwia', pedigree: 'biological' },
+        { id: 'uc7', treeId: 't1', unionId: 'u5', childId: 'p_tomek', pedigree: 'biological' },
+      ],
+    };
+
+    const evalCR = (
+      pts: Array<[number, number, number]>,
+      t: number
+    ): [number, number, number] => {
+      const s = t * (pts.length - 1);
+      const seg = Math.min(pts.length - 2, Math.floor(s));
+      const u = s - seg;
+      const p0 = pts[Math.max(0, seg - 1)];
+      const p1 = pts[seg];
+      const p2 = pts[seg + 1];
+      const p3 = pts[Math.min(pts.length - 1, seg + 2)];
+      const u2 = u * u;
+      const u3 = u2 * u;
+      const i = (a: number, b: number, c: number, d: number) =>
+        0.5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u2 + (-a + 3 * b - 3 * c + d) * u3);
+      return [
+        i(p0[0], p1[0], p2[0], p3[0]),
+        i(p0[1], p1[1], p2[1], p3[1]),
+        i(p0[2], p1[2], p2[2], p3[2]),
+      ];
+    };
+
+    for (const mode of ['tree', 'terrace'] as const) {
+      const res = computeWorld3DLayout(full13Graph, mode);
+      const cards = Array.from(res.persons.values());
+      const collisions: string[] = [];
+
+      for (const b of res.branches) {
+        if (b.isTrunk || b.isCanopyBough) continue;
+        for (let step = 0; step <= 40; step++) {
+          const u = step / 40;
+          const pt = evalCR(b.points, u);
+          for (const card of cards) {
+            const cos = Math.cos(-card.rotationY);
+            const sin = Math.sin(-card.rotationY);
+            const dx = pt[0] - card.position[0];
+            const dy = pt[1] - card.position[1];
+            const dz = pt[2] - card.position[2];
+            const lx = dx * cos + dz * sin;
+            const ly = dy;
+            const lz = -dx * sin + dz * cos;
+
+            const isOwnSocket = card.id === b.toPersonId && u >= 0.85 && ly <= -0.78 && lz <= -0.05;
+            if (isOwnSocket) continue;
+
+            if (Math.abs(lx) < 0.72 && Math.abs(ly) < 0.90 && lz > -0.12 && lz < 1.2) {
+              collisions.push(
+                `${mode}:${b.id}@u=${u.toFixed(2)} -> ${card.id} (lx=${lx.toFixed(2)},ly=${ly.toFixed(2)},lz=${lz.toFixed(2)})`
+              );
+            }
+          }
+        }
+      }
+
+      expect(collisions).toEqual([]);
+      if (mode === 'tree') {
+        expect(res.leaves.length).toBeGreaterThanOrEqual(320);
+        expect(res.leaves.every((l) => Boolean(l.cloudCenter))).toBe(true);
+      }
+    }
+  });
 });
