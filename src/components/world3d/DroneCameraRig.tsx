@@ -5,13 +5,16 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import {
+  computeBox3OverviewPose,
+  computePersonFocusPose,
+  computeSceneBoundingBox,
+} from '@/components/world3d/camera/camera-framing';
 import type {
   SculptureLayoutMode,
   Vec3,
   World3DLayoutResult,
 } from '@/lib/graph/layout3d';
-
-export type CameraControlMode = 'pan' | 'orbit';
 
 export type DroneFlightCommand =
   | {
@@ -29,9 +32,7 @@ export type DroneFlightCommand =
   | {
       id: number;
       kind: 'overview';
-      boundsRadius: number;
-      maxGeneration: number;
-      mode: 'tree' | 'terrace';
+      mode?: SculptureLayoutMode;
     }
   | {
       id: number;
@@ -42,84 +43,45 @@ export type DroneFlightCommand =
 interface DroneCameraRigProps {
   layout: World3DLayoutResult;
   mode: SculptureLayoutMode;
-  controlMode: CameraControlMode;
   personPanelOpen: boolean;
   flightCommand: DroneFlightCommand | null;
-  tourActive: boolean;
-  onCancelTour: () => void;
+  timelineActive: boolean;
+  timelineYear: number;
+  timelinePlaying: boolean;
+  timelineAppearYears: Map<string, number>;
   onMagnetSnap: (personId: string | null) => void;
   onFirstGesture?: () => void;
 }
 
-function computeFocusedPose(
-  x: number,
-  y: number,
-  z: number,
-  rotY: number,
-  personPanelOpen: boolean,
-  outTarget: THREE.Vector3,
-  outCam: THREE.Vector3
-) {
-  const isDesktop =
-    typeof window !== 'undefined' && window.innerWidth >= 768;
-  const rightOffset = isDesktop && personPanelOpen ? 1.85 : 0;
-  const camAngle = rotY + 0.16;
-  const rightX = Math.cos(camAngle);
-  const rightZ = -Math.sin(camAngle);
-
-  outTarget.set(
-    x + rightX * rightOffset,
-    y + 0.05,
-    z + rightZ * rightOffset
-  );
-
-  const dist = isDesktop ? 9.4 : 9.0;
-  outCam.set(
-    outTarget.x + Math.sin(camAngle) * dist,
-    Math.max(1.75, y + 1.25),
-    outTarget.z + Math.cos(camAngle) * dist
-  );
-}
-
-function computeOverviewPose(
-  boundsRadius: number,
-  maxGeneration: number,
-  mode: SculptureLayoutMode
-): { cam: THREE.Vector3; target: THREE.Vector3 } {
-  const r = Math.max(9.5, boundsRadius);
-  const midY =
-    mode === 'terrace'
-      ? maxGeneration * 0.95 + 1.35
-      : maxGeneration * 1.48 + 1.1;
-  return {
-    target: new THREE.Vector3(0, midY, 0),
-    cam: new THREE.Vector3(r * 0.28, midY + r * 0.34 + 2.1, r * 1.78 + 6.4),
-  };
-}
-
 /**
- * Silky, non-locking 3D spatial camera controller:
- * - 'pan' mode (default): Left-drag / 1-finger glides freely across all 3D branches in any direction
- *   with zero snap-back; Right-drag / 2-finger orbits 360° around the floating Blender sanctuary island.
- * - 'orbit' mode: Left-drag / 1-finger orbits 360° around the focal branch; Right-drag pans.
- * - Clicking any 3D branch, monolith, or compass button performs a smooth Bezier swoop flight.
+ * Unified, Apple-grade damped spatial camera (zero CAD mode toggle buttons!):
+ * - Left-drag / 1-finger: natural damped 3D orbit with floor-safe polar clamps.
+ * - Right-drag / 2-finger: screen-space pan around the diorama.
+ * - Scroll / pinch: smooth zoom toward cursor (`zoomToCursor`).
+ * - Idle subtle mouse parallax for instant tactile 3D depth.
+ * - Asymmetric framing via `camera.setViewOffset` so an open side panel NEVER covers the active card.
  */
 export function DroneCameraRig({
   layout,
   mode,
-  controlMode,
   personPanelOpen,
   flightCommand,
-  tourActive,
-  onCancelTour,
+  timelineActive,
+  timelineYear,
+  timelinePlaying,
+  timelineAppearYears,
   onMagnetSnap,
   onFirstGesture,
 }: DroneCameraRigProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
-  const { camera, gl } = useThree();
+  const { camera, gl, size } = useThree();
 
   const keysRef = useRef<Set<string>>(new Set());
   const passiveFocusRef = useRef<string | null>(null);
+  const initialFramedRef = useRef(false);
+  const userDraggingRef = useRef(false);
+  const pointerNormRef = useRef({ x: 0, y: 0 });
+  const offsetRef = useRef({ x: 0, y: 0 });
 
   const flightRef = useRef<{
     active: boolean;
@@ -133,7 +95,7 @@ export function DroneCameraRig({
   }>({
     active: false,
     t: 0,
-    duration: 1.1,
+    duration: 0.95,
     startCam: new THREE.Vector3(),
     midCam: new THREE.Vector3(),
     endCam: new THREE.Vector3(),
@@ -141,50 +103,77 @@ export function DroneCameraRig({
     endTarget: new THREE.Vector3(),
   });
 
-  // Crisp grab/grabbing cursor feedback on the WebGL canvas
+  // Track subtle resting pointer parallax & cursor feedback
   useEffect(() => {
     const dom = gl.domElement;
     dom.style.cursor = 'grab';
     const onDown = () => {
+      userDraggingRef.current = true;
       dom.style.cursor = 'grabbing';
     };
     const onUp = () => {
+      userDraggingRef.current = false;
       dom.style.cursor = 'grab';
+    };
+    const onMove = (e: PointerEvent) => {
+      pointerNormRef.current.x = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      pointerNormRef.current.y = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
     };
     dom.addEventListener('pointerdown', onDown);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointermove', onMove, { passive: true });
     return () => {
       dom.style.cursor = 'auto';
       dom.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('pointermove', onMove);
     };
   }, [gl]);
 
-  // Track WASD / Arrow / Q & E keys for smooth continuous branch gliding
+  // Frame the entire sculpture mathematically from Box3 on initial load
+  useEffect(() => {
+    if (initialFramedRef.current || !controlsRef.current || layout.persons.size === 0) {
+      return;
+    }
+    initialFramedRef.current = true;
+    const persp = camera as THREE.PerspectiveCamera;
+    const box = computeSceneBoundingBox(layout, mode);
+    const pose = computeBox3OverviewPose(
+      box,
+      persp.fov || 38,
+      size.width,
+      size.height,
+      0,
+      mode
+    );
+    camera.position.copy(pose.cam);
+    controlsRef.current.target.copy(pose.target);
+    controlsRef.current.update();
+  }, [layout, mode, camera, size.width, size.height]);
+
+  // Reset viewOffset on unmount
+  useEffect(() => {
+    const cam = camera as THREE.PerspectiveCamera;
+    return () => {
+      cam.clearViewOffset?.();
+    };
+  }, [camera]);
+
+  // Keyboard panning (WASD / Arrows) and Q/E zoom
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
       if (
-        [
-          'w',
-          'a',
-          's',
-          'd',
-          'q',
-          'e',
-          'arrowup',
-          'arrowdown',
-          'arrowleft',
-          'arrowright',
-        ].includes(k)
+        ['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(
+          k
+        )
       ) {
         keysRef.current.add(k);
         flightRef.current.active = false;
-        if (tourActive) onCancelTour();
         onFirstGesture?.();
       }
     };
@@ -197,9 +186,9 @@ export function DroneCameraRig({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [tourActive, onCancelTour, onFirstGesture]);
+  }, [onFirstGesture]);
 
-  // Trigger smooth Bezier swoop flight on explicit click / jump commands
+  // Trigger smooth cinematic Bezier arc flights
   useEffect(() => {
     if (!flightCommand || !controlsRef.current) return;
 
@@ -207,18 +196,18 @@ export function DroneCameraRig({
     const startTarget = controlsRef.current.target.clone();
     const endTarget = new THREE.Vector3();
     const endCam = new THREE.Vector3();
+    const isDesktop = size.width >= 768;
+    const persp = camera as THREE.PerspectiveCamera;
 
     if (flightCommand.kind === 'person') {
-      const [px, py, pz] = flightCommand.position;
-      computeFocusedPose(
-        px,
-        py,
-        pz,
+      const pose = computePersonFocusPose(
+        flightCommand.position,
         flightCommand.rotationY,
-        personPanelOpen,
-        endTarget,
-        endCam
+        isDesktop,
+        mode
       );
+      endTarget.copy(pose.target);
+      endCam.copy(pose.cam);
       if (flightCommand.personId) {
         passiveFocusRef.current = flightCommand.personId;
         onMagnetSnap(flightCommand.personId);
@@ -230,7 +219,6 @@ export function DroneCameraRig({
         layout.maxGeneration
       );
       const genIds = layout.generationOrder.get(g) ?? [];
-      // Pick the person in generation g closest horizontally to current look target
       let bestId: string | null = genIds[0] ?? null;
       let bestDist = Infinity;
       for (const pid of genIds) {
@@ -247,21 +235,24 @@ export function DroneCameraRig({
       }
       const chosen = bestId ? layout.persons.get(bestId) : undefined;
       if (chosen && bestId) {
-        computeFocusedPose(
-          chosen.position[0],
-          chosen.position[1],
-          chosen.position[2],
+        const pose = computePersonFocusPose(
+          chosen.position,
           chosen.rotationY,
-          personPanelOpen,
-          endTarget,
-          endCam
+          isDesktop,
+          mode
         );
+        endTarget.copy(pose.target);
+        endCam.copy(pose.cam);
         passiveFocusRef.current = bestId;
         onMagnetSnap(bestId);
       } else {
-        const pose = computeOverviewPose(
-          layout.boundsRadius,
-          layout.maxGeneration,
+        const box = computeSceneBoundingBox(layout, mode);
+        const pose = computeBox3OverviewPose(
+          box,
+          persp.fov || 38,
+          size.width,
+          size.height,
+          isDesktop && personPanelOpen ? 440 : 0,
           mode
         );
         endTarget.copy(pose.target);
@@ -270,74 +261,107 @@ export function DroneCameraRig({
     } else if (flightCommand.kind === 'path' && flightCommand.points.length > 0) {
       passiveFocusRef.current = null;
       onMagnetSnap(null);
-
       const box = new THREE.Box3();
       for (const pt of flightCommand.points) {
         box.expandByPoint(new THREE.Vector3(pt[0], pt[1], pt[2]));
       }
-      const center = new THREE.Vector3();
-      const size = new THREE.Vector3();
-      box.getCenter(center);
-      box.getSize(size);
-      const span = Math.max(8.5, size.length() * 1.18);
-      endTarget.copy(center);
-      endCam.set(
-        center.x + span * 0.34,
-        center.y + span * 0.4 + 1.9,
-        center.z + span * 0.96
+      box.expandByScalar(1.6);
+      const pose = computeBox3OverviewPose(
+        box,
+        persp.fov || 38,
+        size.width,
+        size.height,
+        isDesktop && personPanelOpen ? 440 : 0,
+        mode
       );
+      endTarget.copy(pose.target);
+      endCam.copy(pose.cam);
     } else {
       passiveFocusRef.current = null;
       onMagnetSnap(null);
-      const r =
-        flightCommand.kind === 'overview'
-          ? flightCommand.boundsRadius
-          : layout.boundsRadius;
-      const maxGen =
-        flightCommand.kind === 'overview'
-          ? flightCommand.maxGeneration
-          : layout.maxGeneration;
-      const m =
-        flightCommand.kind === 'overview' ? flightCommand.mode : mode;
-      const pose = computeOverviewPose(r, maxGen, m);
+      const targetMode =
+        flightCommand.kind === 'overview' && flightCommand.mode
+          ? flightCommand.mode
+          : mode;
+      const box = computeSceneBoundingBox(layout, targetMode);
+      const pose = computeBox3OverviewPose(
+        box,
+        persp.fov || 38,
+        size.width,
+        size.height,
+        isDesktop && personPanelOpen ? 440 : 0,
+        targetMode
+      );
       endTarget.copy(pose.target);
       endCam.copy(pose.cam);
     }
 
     const midCam = startCam.clone().lerp(endCam, 0.5);
     const travelDist = startCam.distanceTo(endCam);
-    midCam.y += Math.min(3.4, Math.max(0.55, travelDist * 0.14));
+    midCam.y += Math.min(2.8, Math.max(0.45, travelDist * 0.12));
 
     flightRef.current = {
       active: true,
       t: 0,
-      duration: Math.min(1.25, Math.max(0.68, travelDist * 0.052)),
+      duration: Math.min(1.15, Math.max(0.62, travelDist * 0.048)),
       startCam,
       midCam,
       endCam,
       startTarget,
       endTarget,
     };
-  }, [
-    flightCommand,
-    camera,
-    layout,
-    mode,
-    personPanelOpen,
-    onMagnetSnap,
-  ]);
+  }, [flightCommand, camera, layout, mode, personPanelOpen, size.width, size.height, onMagnetSnap]);
 
   const tmpVec = useMemo(() => new THREE.Vector3(), []);
   const tmpRight = useMemo(() => new THREE.Vector3(), []);
   const tmpForward = useMemo(() => new THREE.Vector3(), []);
   const tmpUp = useMemo(() => new THREE.Vector3(0, 1, 0), []);
+  const tlBox = useMemo(() => new THREE.Box3(), []);
+  const tlGoalCam = useMemo(() => new THREE.Vector3(), []);
+  const tlGoalTarget = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((_state, rawDelta) => {
     const delta = Math.min(0.05, rawDelta);
     const controls = controlsRef.current;
     if (!controls) return;
+    const persp = camera as THREE.PerspectiveCamera;
 
-    // 1. Active Bezier flight to clicked branch / person / generation / overview
+    // 1. Asymmetric view offset for open right profile panel + gentle resting mouse parallax
+    const isDesktop = size.width >= 768;
+    const panelTargetX = isDesktop && personPanelOpen ? 220 : 0;
+    const parallaxActive = !userDraggingRef.current && !flightRef.current.active;
+    const parallaxX = parallaxActive ? pointerNormRef.current.x * 13 : 0;
+    const parallaxY = parallaxActive ? pointerNormRef.current.y * 8 : 0;
+
+    const offLerp = 1 - Math.exp(-delta * 6.5);
+    offsetRef.current.x = THREE.MathUtils.lerp(
+      offsetRef.current.x,
+      panelTargetX + parallaxX,
+      offLerp
+    );
+    offsetRef.current.y = THREE.MathUtils.lerp(
+      offsetRef.current.y,
+      parallaxY,
+      offLerp
+    );
+
+    if (
+      Math.abs(offsetRef.current.x) > 0.25 ||
+      Math.abs(offsetRef.current.y) > 0.25
+    ) {
+      persp.setViewOffset(
+        size.width,
+        size.height,
+        offsetRef.current.x,
+        offsetRef.current.y,
+        size.width,
+        size.height
+      );
+    } else if (persp.view?.enabled) {
+      persp.clearViewOffset();
+    }
+
+    // 2. Smooth cinematic Bezier arc flight
     if (flightRef.current.active) {
       const f = flightRef.current;
       f.t = Math.min(1, f.t + delta / f.duration);
@@ -353,46 +377,56 @@ export function DroneCameraRig({
         .addScaledVector(f.midCam, 2 * inv * s)
         .addScaledVector(f.endCam, s * s);
 
-      const lateralDelta = tmpVec.x - camera.position.x;
       camera.position.copy(tmpVec);
       controls.target.lerpVectors(f.startTarget, f.endTarget, s);
 
-      const bankEnvelope = Math.sin(Math.PI * f.t);
-      const roll =
-        THREE.MathUtils.clamp(-lateralDelta * 0.28, -0.034, 0.034) *
-        bankEnvelope;
-      camera.up.set(Math.sin(roll), Math.cos(roll), 0).normalize();
-
       if (f.t >= 1) {
         f.active = false;
-        camera.up.copy(tmpUp);
       }
       controls.update();
       return;
     }
 
-    if (Math.abs(camera.up.x) > 0.001) {
-      camera.up.lerp(tmpUp, 1 - Math.exp(-delta * 9)).normalize();
+    // 3. Gentle camera tracking during Live 3D Timeline Play
+    if (timelineActive && timelinePlaying && !userDraggingRef.current) {
+      tlBox.makeEmpty();
+      let count = 0;
+      for (const [pid, pl] of layout.persons.entries()) {
+        const appear = timelineAppearYears.get(pid) ?? 0;
+        if (timelineYear >= appear - 1.2) {
+          tlBox.expandByPoint(
+            new THREE.Vector3(pl.position[0] - 1.4, pl.position[1] - 1.0, pl.position[2] - 0.6)
+          );
+          tlBox.expandByPoint(
+            new THREE.Vector3(pl.position[0] + 1.4, pl.position[1] + 1.0, pl.position[2] + 0.6)
+          );
+          count++;
+        }
+      }
+      if (count > 0) {
+        const pose = computeBox3OverviewPose(
+          tlBox,
+          persp.fov || 38,
+          size.width,
+          size.height,
+          isDesktop && personPanelOpen ? 440 : 0,
+          mode
+        );
+        tlGoalCam.copy(pose.cam);
+        tlGoalTarget.copy(pose.target);
+        const tlLerp = 1 - Math.exp(-delta * 1.4);
+        camera.position.lerp(tlGoalCam, tlLerp);
+        controls.target.lerp(tlGoalTarget, tlLerp);
+      }
     }
 
-    // 2. Cinema drone auto-tour gentle orbit
-    if (tourActive) {
-      const angle = delta * 0.16;
-      const offset = camera.position.clone().sub(controls.target);
-      offset.applyAxisAngle(tmpUp, angle);
-      camera.position.copy(controls.target).add(offset);
-      controls.update();
-      return;
-    }
-
-    // 3. Continuous keyboard branch gliding (WASD / Arrows = pan across branches, Q/E = zoom)
+    // 4. Keyboard gliding (WASD / Arrows / Q & E)
     const keys = keysRef.current;
     if (keys.size > 0) {
       camera.getWorldDirection(tmpForward);
       tmpRight.crossVectors(tmpForward, tmpUp).normalize();
-
       const camDist = camera.position.distanceTo(controls.target);
-      const panSpeed = Math.max(5.5, camDist * 0.72) * delta;
+      const panSpeed = Math.max(5.0, camDist * 0.65) * delta;
       const move = tmpVec.set(0, 0, 0);
 
       if (keys.has('w') || keys.has('arrowup')) move.y += panSpeed;
@@ -406,14 +440,13 @@ export function DroneCameraRig({
         camera.position.add(move);
         controls.target.add(move);
       }
-
       if (keys.has('e') || keys.has('q')) {
         const zoomDir = keys.has('e') ? -1 : 1;
         const offset = camera.position.clone().sub(controls.target);
         const nextLen = THREE.MathUtils.clamp(
-          offset.length() * (1 + zoomDir * delta * 1.4),
-          3.2,
-          44
+          offset.length() * (1 + zoomDir * delta * 1.35),
+          4.0,
+          54
         );
         offset.setLength(nextLen);
         camera.position.copy(controls.target).add(offset);
@@ -422,21 +455,23 @@ export function DroneCameraRig({
 
     controls.update();
 
-    // 4. Soft sanctuary bounds clamp (keeps tree within view, zero jump)
-    const maxR = layout.boundsRadius + 7.5;
-    const minY = -2.4;
-    const maxY = layout.maxGeneration * 3.25 + 4.8;
+    // 5. Soft cylindrical sanctuary bounds (keeps user oriented, never lost)
+    const maxR = layout.boundsRadius + 8;
     const oldTx = controls.target.x;
     const oldTy = controls.target.y;
     const oldTz = controls.target.z;
 
     const horizR = Math.hypot(oldTx, oldTz);
     if (horizR > maxR) {
-      const scale = maxR / horizR;
-      controls.target.x *= scale;
-      controls.target.z *= scale;
+      const sc = maxR / horizR;
+      controls.target.x *= sc;
+      controls.target.z *= sc;
     }
-    controls.target.y = THREE.MathUtils.clamp(oldTy, minY, maxY);
+    controls.target.y = THREE.MathUtils.clamp(
+      oldTy,
+      -1.8,
+      layout.maxGeneration * 3.3 + 5.2
+    );
 
     const dx = controls.target.x - oldTx;
     const dy = controls.target.y - oldTy;
@@ -447,11 +482,11 @@ export function DroneCameraRig({
       camera.position.z += dz;
     }
 
-    // 5. Passive proximity detection (updates HUD compass WITHOUT pulling camera!)
+    // 6. Lightweight passive proximity detection (updates rail state when panning/zooming freely)
     const camDist = camera.position.distanceTo(controls.target);
-    if (camDist < 18.5) {
+    if (camDist < 16.5) {
       let closestId: string | null = null;
-      let closestDist = 5.4;
+      let closestDist = 4.8;
       for (const [pid, pl] of layout.persons.entries()) {
         const d = Math.hypot(
           pl.position[0] - controls.target.x,
@@ -467,40 +502,27 @@ export function DroneCameraRig({
         passiveFocusRef.current = closestId;
         onMagnetSnap(closestId);
       }
-    } else if (camDist > 20.5 && passiveFocusRef.current !== null) {
+    } else if (camDist > 19.0 && passiveFocusRef.current !== null) {
       passiveFocusRef.current = null;
       onMagnetSnap(null);
     }
   });
 
   const mouseButtons = useMemo(
-    () =>
-      controlMode === 'pan'
-        ? {
-            LEFT: THREE.MOUSE.PAN,
-            MIDDLE: THREE.MOUSE.DOLLY,
-            RIGHT: THREE.MOUSE.ROTATE,
-          }
-        : {
-            LEFT: THREE.MOUSE.ROTATE,
-            MIDDLE: THREE.MOUSE.DOLLY,
-            RIGHT: THREE.MOUSE.PAN,
-          },
-    [controlMode]
+    () => ({
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: THREE.MOUSE.PAN,
+    }),
+    []
   );
 
   const touches = useMemo(
-    () =>
-      controlMode === 'pan'
-        ? {
-            ONE: THREE.TOUCH.PAN,
-            TWO: THREE.TOUCH.DOLLY_ROTATE,
-          }
-        : {
-            ONE: THREE.TOUCH.ROTATE,
-            TWO: THREE.TOUCH.DOLLY_PAN,
-          },
-    [controlMode]
+    () => ({
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    }),
+    []
   );
 
   return (
@@ -509,20 +531,20 @@ export function DroneCameraRig({
       makeDefault
       target={[0, 5.2, 0]}
       screenSpacePanning
+      zoomToCursor
       enableDamping
-      dampingFactor={0.075}
-      panSpeed={1.08}
-      rotateSpeed={0.78}
-      zoomSpeed={0.95}
-      minDistance={3.2}
-      maxDistance={46}
-      minPolarAngle={0.14}
-      maxPolarAngle={Math.PI * 0.62}
+      dampingFactor={0.065}
+      panSpeed={1.0}
+      rotateSpeed={0.72}
+      zoomSpeed={0.88}
+      minDistance={3.8}
+      maxDistance={56}
+      minPolarAngle={0.22}
+      maxPolarAngle={Math.PI * 0.485}
       mouseButtons={mouseButtons}
       touches={touches}
       onStart={() => {
         flightRef.current.active = false;
-        if (tourActive) onCancelTour();
         onFirstGesture?.();
       }}
     />

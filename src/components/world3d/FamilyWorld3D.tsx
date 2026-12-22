@@ -1,35 +1,56 @@
 'use client';
 
-import React, { useMemo, useRef } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { PerformanceMonitor } from '@react-three/drei';
 import * as THREE from 'three';
+import { AtmosphericSkyDome } from '@/components/world3d/atmosphere/AtmosphericSkyDome';
+import { CinematicPostProcessing } from '@/components/world3d/atmosphere/CinematicPostProcessing';
+import { StudioEnvironmentIBL } from '@/components/world3d/atmosphere/StudioEnvironmentIBL';
 import {
   DroneCameraRig,
-  type CameraControlMode,
   type DroneFlightCommand,
 } from '@/components/world3d/DroneCameraRig';
+import {
+  PerfDiagnosticsProbe,
+  type PerfSnapshot,
+} from '@/components/world3d/PerfDiagnosticsProbe';
 import {
   MOOD_THEMES,
   type SceneMood,
 } from '@/components/world3d/scene-palette';
 import { TreeSculpture3D } from '@/components/world3d/TreeSculpture3D';
 import { calculateKinship } from '@/lib/graph/kinship';
-import {
-  type BranchTube3DLayout,
-  type SculptureLayoutMode,
-  type World3DLayoutResult,
+import { disposeProceduralPbrMaps } from '@/lib/textures/pbr-materials';
+import type {
+  BranchTube3DLayout,
+  SculptureLayoutMode,
+  TimelineChronology,
+  World3DLayoutResult,
 } from '@/lib/graph/layout3d';
 import type { Person, Union, UnionChild } from '@/types/domain';
+
+const _goalSunColor = new THREE.Color();
+const _goalSunPos = new THREE.Vector3();
+const _goalAmbient = new THREE.Color();
+const _goalHemiSky = new THREE.Color();
+const _goalHemiGround = new THREE.Color();
+const _goalRim = new THREE.Color();
+const _goalBounce = new THREE.Color();
 
 interface FamilyWorld3DProps {
   persons: Person[];
   unions: Union[];
   unionChildren: UnionChild[];
-  layout: World3DLayoutResult;
+  treeLayout: World3DLayoutResult;
+  terraceLayout: World3DLayoutResult;
+  chronology: TimelineChronology;
   mode: SculptureLayoutMode;
   mood: SceneMood;
-  controlMode: CameraControlMode;
   personPanelOpen: boolean;
+  timelineActive: boolean;
+  timelineYear: number;
+  timelinePlaying: boolean;
   storyCountsByPersonId: Map<string, number>;
   egoPersonId: string;
   selectedPersonId: string | null;
@@ -37,113 +58,78 @@ interface FamilyWorld3DProps {
   kinshipHighlightPersonIds: Set<string> | null;
   kinshipHighlightUnionIds: Set<string> | null;
   flightCommand: DroneFlightCommand | null;
-  tourActive: boolean;
-  onCancelTour: () => void;
   onMagnetSnap: (personId: string | null) => void;
   onFirstGesture?: () => void;
   onSelectPerson: (personId: string) => void;
   onSelectBranch: (branch: BranchTube3DLayout) => void;
-  onOpenAddRelative: (personId: string) => void;
 }
 
-/**
- * Smoothly interpolates background sky, fog, sun angle, shadow intensity, and rim glow
- * whenever the user switches between Poranne Studio, Złota Godzina, and Nocny Ogród.
- */
-function SceneAtmosphereRig({ mood }: { mood: SceneMood }) {
-  const { scene } = useThree();
+function LightingRig({ mood, lowPerf }: { mood: SceneMood; lowPerf: boolean }) {
   const theme = MOOD_THEMES[mood];
-
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const hemiRef = useRef<THREE.HemisphereLight>(null);
   const sunRef = useRef<THREE.DirectionalLight>(null);
   const rimRef = useRef<THREE.DirectionalLight>(null);
-
-  const goalBg = useMemo(() => new THREE.Color(), []);
-  const goalSunColor = useMemo(() => new THREE.Color(), []);
-  const goalSunPos = useMemo(() => new THREE.Vector3(), []);
-  const goalAmbient = useMemo(() => new THREE.Color(), []);
-  const goalHemiSky = useMemo(() => new THREE.Color(), []);
-  const goalHemiGround = useMemo(() => new THREE.Color(), []);
-  const goalRim = useMemo(() => new THREE.Color(), []);
+  const bounceRef = useRef<THREE.DirectionalLight>(null);
 
   useFrame((_state, rawDelta) => {
-    const t = 1 - Math.exp(-Math.min(0.05, rawDelta) * 4.8);
-    goalBg.set(theme.bgHex);
-
-    if (scene.background instanceof THREE.Color) {
-      scene.background.lerp(goalBg, t);
-    } else {
-      scene.background = goalBg.clone();
-    }
-
-    if (scene.fog instanceof THREE.Fog) {
-      scene.fog.color.lerp(goalBg, t);
-      scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, theme.fogNear, t);
-      scene.fog.far = THREE.MathUtils.lerp(scene.fog.far, theme.fogFar, t);
-    }
+    const t = 1 - Math.exp(-Math.min(0.05, rawDelta) * 4.5);
 
     if (ambientRef.current) {
-      goalAmbient.set(theme.ambientColor);
-      ambientRef.current.color.lerp(goalAmbient, t);
+      _goalAmbient.set(theme.ambientColor);
+      ambientRef.current.color.lerp(_goalAmbient, t);
       ambientRef.current.intensity = THREE.MathUtils.lerp(
         ambientRef.current.intensity,
         theme.ambientIntensity,
         t
       );
     }
-
     if (hemiRef.current) {
-      goalHemiSky.set(theme.hemiSky);
-      goalHemiGround.set(theme.hemiGround);
-      hemiRef.current.color.lerp(goalHemiSky, t);
-      hemiRef.current.groundColor.lerp(goalHemiGround, t);
+      _goalHemiSky.set(theme.hemiSky);
+      _goalHemiGround.set(theme.hemiGround);
+      hemiRef.current.color.lerp(_goalHemiSky, t);
+      hemiRef.current.groundColor.lerp(_goalHemiGround, t);
       hemiRef.current.intensity = THREE.MathUtils.lerp(
         hemiRef.current.intensity,
         theme.hemiIntensity,
         t
       );
     }
-
     if (sunRef.current) {
-      goalSunColor.set(theme.sunColor);
-      goalSunPos.set(
-        theme.sunPosition[0],
-        theme.sunPosition[1],
-        theme.sunPosition[2]
-      );
-      sunRef.current.color.lerp(goalSunColor, t);
-      sunRef.current.position.lerp(goalSunPos, t);
+      _goalSunColor.set(theme.sunColor);
+      _goalSunPos.set(...theme.sunPosition);
+      sunRef.current.color.lerp(_goalSunColor, t);
+      sunRef.current.position.lerp(_goalSunPos, t);
       sunRef.current.intensity = THREE.MathUtils.lerp(
         sunRef.current.intensity,
         theme.sunIntensity,
         t
       );
     }
-
     if (rimRef.current) {
-      goalRim.set(theme.rimColor);
-      rimRef.current.color.lerp(goalRim, t);
+      _goalRim.set(theme.rimColor);
+      rimRef.current.color.lerp(_goalRim, t);
       rimRef.current.intensity = THREE.MathUtils.lerp(
         rimRef.current.intensity,
         theme.rimIntensity,
         t
       );
     }
+    if (bounceRef.current) {
+      _goalBounce.set(theme.bounceColor);
+      bounceRef.current.color.lerp(_goalBounce, t);
+      bounceRef.current.intensity = THREE.MathUtils.lerp(
+        bounceRef.current.intensity,
+        theme.bounceIntensity,
+        t
+      );
+    }
   });
+
+  const shadowSize = lowPerf ? 1024 : 2048;
 
   return (
     <>
-      <color attach="background" args={[MOOD_THEMES.studio.bgHex]} />
-      <fog
-        attach="fog"
-        args={[
-          MOOD_THEMES.studio.bgHex,
-          MOOD_THEMES.studio.fogNear,
-          MOOD_THEMES.studio.fogFar,
-        ]}
-      />
-
       <ambientLight
         ref={ambientRef}
         intensity={theme.ambientIntensity}
@@ -159,26 +145,27 @@ function SceneAtmosphereRig({ mood }: { mood: SceneMood }) {
         intensity={theme.sunIntensity}
         color={theme.sunColor}
         castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-near={2}
-        shadow-camera-far={76}
-        shadow-camera-left={-24}
-        shadow-camera-right={24}
-        shadow-camera-top={24}
-        shadow-camera-bottom={-14}
-        shadow-bias={-0.00035}
+        shadow-mapSize={[shadowSize, shadowSize]}
+        shadow-camera-near={3}
+        shadow-camera-far={48}
+        shadow-camera-left={-13.5}
+        shadow-camera-right={13.5}
+        shadow-camera-top={18.5}
+        shadow-camera-bottom={-4.5}
+        shadow-bias={-0.00025}
+        shadow-normalBias={0.022}
       />
       <directionalLight
         ref={rimRef}
-        position={[-14, 11, -15]}
+        position={[-14, 12, -16]}
         intensity={theme.rimIntensity}
         color={theme.rimColor}
       />
-      {/* Subtle upward bounce light to sculpt the floating rock crag facets & hanging roots underneath */}
       <directionalLight
+        ref={bounceRef}
         position={[4, -14, 12]}
-        intensity={theme.isDark ? 0.55 : 0.72}
-        color={theme.isDark ? '#38BDF8' : '#FDE68A'}
+        intensity={theme.bounceIntensity}
+        color={theme.bounceColor}
       />
     </>
   );
@@ -188,11 +175,15 @@ export function FamilyWorld3D({
   persons,
   unions,
   unionChildren,
-  layout,
+  treeLayout,
+  terraceLayout,
+  chronology,
   mode,
   mood,
-  controlMode,
   personPanelOpen,
+  timelineActive,
+  timelineYear,
+  timelinePlaying,
   storyCountsByPersonId,
   egoPersonId,
   selectedPersonId,
@@ -200,14 +191,34 @@ export function FamilyWorld3D({
   kinshipHighlightPersonIds,
   kinshipHighlightUnionIds,
   flightCommand,
-  tourActive,
-  onCancelTour,
   onMagnetSnap,
   onFirstGesture,
   onSelectPerson,
   onSelectBranch,
-  onOpenAddRelative,
 }: FamilyWorld3DProps) {
+  const [dpr, setDpr] = useState(1.35);
+  const [lowPerf, setLowPerf] = useState(false);
+  const [perfEnabled, setPerfEnabled] = useState(false);
+  const perfPillRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('perf') === '1') setPerfEnabled(true);
+      if (window.innerWidth < 640) {
+        setDpr(1.1);
+      }
+    }
+    return () => {
+      disposeProceduralPbrMaps();
+    };
+  }, []);
+
+  const handlePerfSample = useCallback((snap: PerfSnapshot) => {
+    if (!perfPillRef.current) return;
+    perfPillRef.current.textContent = `FPS ${snap.fps}  ·  Draw ${snap.calls}  ·  Tris ${(snap.triangles / 1000).toFixed(1)}k  ·  Geom ${snap.geometries}  ·  Tex ${snap.textures}`;
+  }, []);
+
   const kinshipLabelsById = useMemo(() => {
     const map = new Map<string, string>();
     if (!egoPersonId) return map;
@@ -220,27 +231,56 @@ export function FamilyWorld3D({
   }, [persons, unions, unionChildren, egoPersonId]);
 
   const theme = MOOD_THEMES[mood];
+  const activeLayout = mode === 'terrace' ? terraceLayout : treeLayout;
 
   return (
     <div
-      className="h-full w-full select-none transition-colors duration-700"
-      style={{ backgroundColor: theme.bgHex }}
+      className="relative h-full w-full select-none transition-colors duration-700"
+      style={{ backgroundColor: theme.horizonHex }}
     >
       <Canvas
         shadows
-        dpr={[1, 2]}
-        camera={{ position: [4.5, 10.0, 25.5], fov: 39, near: 0.2, far: 150 }}
-        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        dpr={dpr}
+        camera={{ position: [4.2, 11.4, 27.5], fov: 38, near: 0.25, far: 210 }}
+        gl={{
+          antialias: true,
+          powerPreference: 'high-performance',
+          stencil: false,
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: theme.exposure,
+        }}
+        onCreated={({ gl }) => {
+          gl.shadowMap.enabled = true;
+          gl.shadowMap.type = THREE.PCFSoftShadowMap;
+        }}
       >
-        <SceneAtmosphereRig mood={mood} />
+        <PerformanceMonitor
+          onIncline={() => {
+            setDpr((prev) => Math.min(1.6, Number((prev + 0.15).toFixed(2))));
+            setLowPerf(false);
+          }}
+          onDecline={() => {
+            setDpr(1.0);
+            setLowPerf(true);
+          }}
+        />
+
+        <AtmosphericSkyDome mood={mood} />
+        <StudioEnvironmentIBL mood={mood} />
+        <LightingRig mood={mood} lowPerf={lowPerf} />
 
         <TreeSculpture3D
           persons={persons}
           unions={unions}
           unionChildren={unionChildren}
-          layout={layout}
+          treeLayout={treeLayout}
+          terraceLayout={terraceLayout}
+          chronology={chronology}
           mode={mode}
           mood={mood}
+          lowPerfMode={lowPerf}
+          timelineActive={timelineActive}
+          timelineYear={timelineYear}
           storyCountsByPersonId={storyCountsByPersonId}
           kinshipLabelsById={kinshipLabelsById}
           egoPersonId={egoPersonId}
@@ -250,21 +290,35 @@ export function FamilyWorld3D({
           kinshipHighlightUnionIds={kinshipHighlightUnionIds}
           onSelectPerson={onSelectPerson}
           onSelectBranch={onSelectBranch}
-          onOpenAddRelative={onOpenAddRelative}
         />
 
         <DroneCameraRig
-          layout={layout}
+          layout={activeLayout}
           mode={mode}
-          controlMode={controlMode}
           personPanelOpen={personPanelOpen}
           flightCommand={flightCommand}
-          tourActive={tourActive}
-          onCancelTour={onCancelTour}
+          timelineActive={timelineActive}
+          timelineYear={timelineYear}
+          timelinePlaying={timelinePlaying}
+          timelineAppearYears={chronology.personAppearYear}
           onMagnetSnap={onMagnetSnap}
           onFirstGesture={onFirstGesture}
         />
+
+        <CinematicPostProcessing mood={mood} lowPerf={lowPerf} />
+        <PerfDiagnosticsProbe enabled={perfEnabled} onSample={handlePerfSample} />
       </Canvas>
+
+      {/* Hidden `?perf=1` live WebGL diagnostics pill */}
+      {perfEnabled && (
+        <div
+          ref={perfPillRef}
+          data-testid="perf-diagnostics-hud"
+          className="pointer-events-none fixed top-20 left-4 z-50 rounded-full border border-[#C9A462]/40 bg-[#171310]/88 px-3 py-1 font-mono text-[10px] font-medium tracking-wide text-[#E5C17B] backdrop-blur-md"
+        >
+          FPS —  ·  Draw —  ·  Tris —
+        </div>
+      )}
     </div>
   );
 }

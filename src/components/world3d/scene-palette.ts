@@ -4,56 +4,80 @@ export interface GenerationAccent {
   name: string;
   primary: string;
   vivid: string;
+  emissive: string;
   softBg: string;
   medallionBg: string;
   medallionInk: string;
 }
 
+/**
+ * Noble brushed brass / champagne gold reserved for Ego, active selection,
+ * hovered cards, golden branch energy pulses, and kinship highlight paths.
+ * Zero bright turquoise/cyan anywhere in the highlight system.
+ */
+export const ACTIVE_GOLD_ACCENT: GenerationAccent = {
+  name: 'Szampańskie Złoto',
+  primary: '#B89047',
+  vivid: '#E5C17B',
+  emissive: '#D99B38',
+  softBg: '#F7EFE0',
+  medallionBg: '#2C221E',
+  medallionInk: '#F6EFE2',
+};
+
 export const EGO_ACCENT: GenerationAccent = {
-  name: 'Złoty Bursztyn',
-  primary: '#B45309',
-  vivid: '#D97706',
-  softBg: '#FEF3C7',
-  medallionBg: '#B45309',
-  medallionInk: '#FFFBEB',
+  name: 'Szczotkowany Mosiądz',
+  primary: '#B89047',
+  vivid: '#C9A462',
+  emissive: '#D99B38',
+  softBg: '#F6ECDA',
+  medallionBg: '#2C221E',
+  medallionInk: '#F7F1E6',
 };
 
 export const GENERATION_ACCENTS: GenerationAccent[] = [
   {
     name: 'Głęboki Cyprys',
-    primary: '#164E46',
-    vivid: '#1F6E62',
-    softBg: '#E3EFEA',
-    medallionBg: '#164E46',
-    medallionInk: '#F2FBF8',
+    primary: '#183A32',
+    vivid: '#244F43',
+    emissive: '#C9A462',
+    softBg: '#E6ECE8',
+    medallionBg: '#183A32',
+    medallionInk: '#F4EFE6',
   },
   {
-    name: 'Leśny Szmaragd',
-    primary: '#115E53',
-    vivid: '#177A6C',
-    softBg: '#E1F2EC',
-    medallionBg: '#115E53',
-    medallionInk: '#F0FDFA',
+    name: 'Oliwkowa Zieleń',
+    primary: '#1D443A',
+    vivid: '#2A594C',
+    emissive: '#C9A462',
+    softBg: '#E5EDE8',
+    medallionBg: '#1D443A',
+    medallionInk: '#F4EFE6',
   },
   {
-    name: 'Szlachetny Jadeit',
-    primary: '#0F6E5F',
-    vivid: '#158A77',
-    softBg: '#DFF4ED',
-    medallionBg: '#0F6E5F',
-    medallionInk: '#F0FDF9',
+    name: 'Szmaragd Muzeum',
+    primary: '#214D41',
+    vivid: '#2F6254',
+    emissive: '#C9A462',
+    softBg: '#E4ECE9',
+    medallionBg: '#214D41',
+    medallionInk: '#F4EFE6',
   },
   {
-    name: 'Świeży Nefryt',
-    primary: '#137D6B',
-    vivid: '#1C9B84',
-    softBg: '#E0F6EF',
-    medallionBg: '#137D6B',
-    medallionInk: '#F2FEF9',
+    name: 'Botaniczny Liść',
+    primary: '#244F43',
+    vivid: '#34695A',
+    emissive: '#C9A462',
+    softBg: '#E6EEEA',
+    medallionBg: '#244F43',
+    medallionInk: '#F4EFE6',
   },
 ];
 
-export function getAccentForPerson(generation: number, isEgo: boolean): GenerationAccent {
+export function getAccentForPerson(
+  generation: number,
+  isEgo: boolean
+): GenerationAccent {
   if (isEgo) return EGO_ACCENT;
   return GENERATION_ACCENTS[Math.abs(generation) % GENERATION_ACCENTS.length];
 }
@@ -61,11 +85,14 @@ export function getAccentForPerson(generation: number, isEgo: boolean): Generati
 export interface MoodThemeConfig {
   label: string;
   bgHex: string;
-  fogNear: number;
-  fogFar: number;
+  zenithHex: string;
+  horizonHex: string;
+  nadirHex: string;
+  fogDensity: number;
   floorHex: string;
   plinthHex: string;
   plinthTopHex: string;
+  rockHex: string;
   ringHex: string;
   trunkHex: string;
   branchHex: string;
@@ -79,6 +106,11 @@ export interface MoodThemeConfig {
   sunIntensity: number;
   rimColor: string;
   rimIntensity: number;
+  bounceColor: string;
+  bounceIntensity: number;
+  exposure: number;
+  bloomIntensity: number;
+  vignetteDarkness: number;
   contactShadowColor: string;
   contactShadowOpacity: number;
   particleColor: string;
@@ -89,83 +121,107 @@ export interface MoodThemeConfig {
 export const MOOD_THEMES: Record<SceneMood, MoodThemeConfig> = {
   studio: {
     label: 'Poranne Studio',
-    bgHex: '#EDE5D2',
-    fogNear: 28,
-    fogFar: 74,
-    floorHex: '#E5DBC4',
-    plinthHex: '#D8CCB0',
-    plinthTopHex: '#CFC1A1',
-    ringHex: '#A6977A',
-    trunkHex: '#2E231C',
-    branchHex: '#4A3A2E',
-    ambientColor: '#FFF7E8',
-    ambientIntensity: 0.42,
-    hemiSky: '#FFFDF7',
-    hemiGround: '#B8AA8E',
-    hemiIntensity: 0.62,
-    sunPosition: [16, 25, 17],
-    sunColor: '#FFF5E0',
-    sunIntensity: 2.35,
-    rimColor: '#FDE68A',
+    bgHex: '#F1EAE0',
+    zenithHex: '#FAF5EC',
+    horizonHex: '#EDE4D6',
+    nadirHex: '#D8CCBA',
+    fogDensity: 0.0058,
+    floorHex: '#EAE1D2',
+    plinthHex: '#ECE3D5',
+    plinthTopHex: '#E0D4BF',
+    rockHex: '#8E7F6E',
+    ringHex: '#CFA45A',
+    trunkHex: '#9A7C5E',
+    branchHex: '#7A6048',
+    ambientColor: '#FFF9EF',
+    ambientIntensity: 0.22,
+    hemiSky: '#FCF7EF',
+    hemiGround: '#B6A690',
+    hemiIntensity: 0.38,
+    sunPosition: [16, 28, 14],
+    sunColor: '#FFF2DA',
+    sunIntensity: 1.85,
+    rimColor: '#E5C17B',
     rimIntensity: 0.72,
-    contactShadowColor: '#261E16',
-    contactShadowOpacity: 0.56,
-    particleColor: '#D97706',
-    leafColors: ['#1B6B50', '#2A8A66', '#D49A2A'],
+    bounceColor: '#EDE1CA',
+    bounceIntensity: 0.42,
+    exposure: 0.98,
+    bloomIntensity: 0.16,
+    vignetteDarkness: 0.22,
+    contactShadowColor: '#261D17',
+    contactShadowOpacity: 0.40,
+    particleColor: '#D4AC63',
+    leafColors: ['#1E432F', '#35623E', '#C9A462'],
     isDark: false,
   },
   sunset: {
     label: 'Złota Godzina',
-    bgHex: '#F0D9BC',
-    fogNear: 25,
-    fogFar: 68,
-    floorHex: '#E6CAA8',
-    plinthHex: '#D9B892',
-    plinthTopHex: '#CCA87E',
-    ringHex: '#9E7B56',
-    trunkHex: '#291D17',
-    branchHex: '#473227',
-    ambientColor: '#FFE4C4',
-    ambientIntensity: 0.38,
-    hemiSky: '#FFE8C8',
-    hemiGround: '#8C6D53',
-    hemiIntensity: 0.58,
-    sunPosition: [24, 13, 14],
-    sunColor: '#FFAD5C',
-    sunIntensity: 2.75,
-    rimColor: '#F59E0B',
+    bgHex: '#E8D2B7',
+    zenithHex: '#C99F79',
+    horizonHex: '#EED6B8',
+    nadirHex: '#B28862',
+    fogDensity: 0.0072,
+    floorHex: '#E0C3A0',
+    plinthHex: '#E2C8A9',
+    plinthTopHex: '#D2B38D',
+    rockHex: '#755A44',
+    ringHex: '#D8AF63',
+    trunkHex: '#8B6D50',
+    branchHex: '#6F543D',
+    ambientColor: '#FFE5C7',
+    ambientIntensity: 0.20,
+    hemiSky: '#FFE8CB',
+    hemiGround: '#8B684A',
+    hemiIntensity: 0.34,
+    sunPosition: [24, 15, 14],
+    sunColor: '#FFB66F',
+    sunIntensity: 2.15,
+    rimColor: '#E5C17B',
     rimIntensity: 1.05,
-    contactShadowColor: '#291810',
-    contactShadowOpacity: 0.64,
-    particleColor: '#F59E0B',
-    leafColors: ['#1F5E46', '#C26D1F', '#EAB308'],
+    bounceColor: '#DFB17E',
+    bounceIntensity: 0.40,
+    exposure: 0.96,
+    bloomIntensity: 0.28,
+    vignetteDarkness: 0.28,
+    contactShadowColor: '#24160E',
+    contactShadowOpacity: 0.52,
+    particleColor: '#E5C17B',
+    leafColors: ['#214530', '#585229', '#E5C17B'],
     isDark: false,
   },
   night: {
     label: 'Nocny Ogród',
-    bgHex: '#0F1722',
-    fogNear: 24,
-    fogFar: 66,
-    floorHex: '#131D2B',
-    plinthHex: '#1A2738',
-    plinthTopHex: '#223247',
-    ringHex: '#D97706',
-    trunkHex: '#1E1A18',
-    branchHex: '#332C28',
-    ambientColor: '#93C5FD',
-    ambientIntensity: 0.34,
-    hemiSky: '#38BDF8',
-    hemiGround: '#0F172A',
-    hemiIntensity: 0.48,
-    sunPosition: [14, 22, 16],
-    sunColor: '#E0F2FE',
-    sunIntensity: 1.45,
-    rimColor: '#F59E0B',
-    rimIntensity: 1.25,
-    contactShadowColor: '#04070B',
-    contactShadowOpacity: 0.75,
-    particleColor: '#FBBF24',
-    leafColors: ['#0D9488', '#10B981', '#F59E0B'],
+    bgHex: '#0F141B',
+    zenithHex: '#090D13',
+    horizonHex: '#151D27',
+    nadirHex: '#070A0F',
+    fogDensity: 0.0085,
+    floorHex: '#11161E',
+    plinthHex: '#212936',
+    plinthTopHex: '#2A3342',
+    rockHex: '#222832',
+    ringHex: '#C9A462',
+    trunkHex: '#4E3D30',
+    branchHex: '#3E3127',
+    ambientColor: '#C9BFA9',
+    ambientIntensity: 0.20,
+    hemiSky: '#3A4352',
+    hemiGround: '#0D1016',
+    hemiIntensity: 0.34,
+    sunPosition: [14, 24, 14],
+    sunColor: '#E8DEC8',
+    sunIntensity: 1.38,
+    rimColor: '#E5C17B',
+    rimIntensity: 1.55,
+    bounceColor: '#2A231B',
+    bounceIntensity: 0.38,
+    exposure: 1.08,
+    bloomIntensity: 0.58,
+    vignetteDarkness: 0.42,
+    contactShadowColor: '#030508',
+    contactShadowOpacity: 0.72,
+    particleColor: '#E5C17B',
+    leafColors: ['#183B2C', '#24523A', '#E5C17B'],
     isDark: true,
   },
 };
